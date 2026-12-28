@@ -32,35 +32,6 @@ final class StubNetwork: URLProtocol, @unchecked Sendable {
     }
     override func stopLoading() {}
 }
-#if DEBUG
-final class GitHubBuildNetwork: URLProtocol, @unchecked Sendable {
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        if request.value(forHTTPHeaderField: "X-Test-Anonymous") == "true" {
-            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-        } else {
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-github-token")
-        }
-        XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), "Lingrove-iOS")
-        let body: String
-        if request.url?.path == "/repos/stacklix/lingrove/actions/workflows/ios-adhoc.yml/runs" {
-            XCTAssertEqual(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "branch" })?.value, "master")
-            body = #"{"workflow_runs":[{"id":123,"run_number":42,"run_attempt":2,"status":"in_progress","conclusion":null,"updated_at":"2026-10-22T03:00:00Z"}]}"#
-        } else {
-            XCTAssertEqual(request.url?.path, "/repos/stacklix/lingrove/actions/runs/123/attempts/2/jobs")
-            body = #"{"jobs":[{"id":1,"name":"build","status":"in_progress","conclusion":null,"steps":[{"name":"Archive","status":"in_progress"}]}]}"#
-        }
-        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
-                                       headerFields: ["Content-Type": "application/json"])!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-    override func stopLoading() {}
-}
-#endif
-
 final class DebugCatalogNetwork: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -337,50 +308,6 @@ final class RuntimeTests: XCTestCase {
     }
     #endif
 
-    #if DEBUG
-    #if DEBUG
-    func testGitHubBuildStatusUsesSavedTokenAndCurrentAttempt() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [GitHubBuildNetwork.self]
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        let client = GitHubBuildStatusClient(session: session, workflow: "ios-adhoc.yml", token: "test-github-token")
-        let snapshot = try await client.latest()
-        XCTAssertEqual(snapshot?.run.id, 123)
-        XCTAssertEqual(snapshot?.run.runAttempt, 2)
-        XCTAssertEqual(snapshot?.jobs.first?.activeStep, "Archive")
-    }
-    #endif
-
-    #if DEBUG
-    func testGitHubBuildStatusReadsWithoutToken() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [GitHubBuildNetwork.self]
-        configuration.httpAdditionalHeaders = ["X-Test-Anonymous": "true"]
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        let client = GitHubBuildStatusClient(session: session, workflow: "ios-adhoc.yml", token: "")
-        let snapshot = try await client.latest()
-        XCTAssertEqual(snapshot?.run.id, 123)
-        XCTAssertEqual(snapshot?.jobs.first?.activeStep, "Archive")
-    }
-    #endif
-
-    #endif
-
-    func testHostAppUpdateComparesVersionThenNumericBuild() {
-        func release(_ version: String, _ build: String) -> HostAppRelease {
-            HostAppRelease(version: version, build: build, configuration: "Debug", builtAt: Date(),
-                           manifestURL: URL(string: "https://lingrove.stackli.me/ios/manifest-test.plist")!)
-        }
-        XCTAssertTrue(release("1.4.0", "1").isNewer(than: "1.3.0", build: "100"))
-        XCTAssertFalse(release("1.2.0", "200").isNewer(than: "1.3.0", build: "1"))
-        XCTAssertTrue(release("1.3.0", "42.10").isNewer(than: "1.3.0", build: "42.2"))
-        XCTAssertFalse(release("1.3.0", "42.2").isNewer(than: "1.3.0", build: "42.10"))
-        XCTAssertFalse(release("1.3.0", "42.2").isNewer(than: "1.3.0", build: "42.2"))
-        XCTAssertFalse(release("1.3.0", "42.0").isNewer(than: "1.3.0", build: "42"))
-        XCTAssertFalse(release("1.3.0", "invalid").isNewer(than: "1.3.0", build: "42"))
-    }
     @MainActor func testModuleDisplayOrderPersistsAndAppendsNewModules() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let builtin = root.appendingPathComponent("builtin")

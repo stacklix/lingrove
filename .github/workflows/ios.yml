@@ -8,6 +8,7 @@ on:
       - 'packages/host-sdk/src/llm.ts'
       - 'packages/host-sdk/src/tts.ts'
       - 'scripts/generate-xcode.rb'
+      - 'scripts/build-number.py'
       - 'scripts/*ios*'
       - 'scripts/test-native.sh'
       - 'scripts/tests/test-ios-*'

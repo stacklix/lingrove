@@ -5,6 +5,12 @@ import Security
 struct DebugServerAddress: Codable, Equatable, Identifiable {
     var id = UUID().uuidString
     var url = ""
+    var name: String?
+
+    var displayName: String {
+        let title = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return title.isEmpty ? (URL(string: url)?.host ?? url) : title
+    }
 }
 
 struct DebugServerSettings: Codable, Equatable {

@@ -604,19 +604,19 @@ mark {
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #DFF1EB;
-    --canvas: #142421;
-    --paper: #20332F;
+    --text: var(--lingrove-dark-text);
+    --canvas: var(--lingrove-dark-canvas);
+    --paper: var(--lingrove-dark-surface);
     --accent: #87D1C4;
     --on-accent: #10352F;
-    --muted: #A4C2B8;
-    --line: #3B5B51;
-    --soft: #2A4840;
+    --muted: var(--lingrove-dark-muted);
+    --line: var(--lingrove-dark-line);
+    --soft: var(--lingrove-dark-soft);
     --focus: #87D1C4;
-    --nav-bg: #142421F5;
-    --toolbar-bg: #142421;
-    --hover: #2D5147;
-    --hover-text: #DFF1EB;
+    --nav-bg: var(--lingrove-dark-nav);
+    --toolbar-bg: var(--canvas);
+    --hover: var(--lingrove-dark-soft);
+    --hover-text: var(--text);
     --underline: #7FB9AC;
     --ruby: #AACFC3;
     --speaking-text: #ADF0DB;
@@ -627,7 +627,7 @@ mark {
     --error-bg: #442e28;
     --error-text: #f0b39c;
     --handle: #527B6C;
-    --quote-bg: #263F37;
+    --quote-bg: var(--lingrove-dark-soft);
     --highlight: #375E50;
     --overlay: #00000080;
     --shadow: #00000055;

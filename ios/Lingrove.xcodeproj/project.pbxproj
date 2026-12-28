@@ -45,6 +45,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		AA2100000000000000000001 /* BuildNumber.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Configuration/BuildNumber.xcconfig; sourceTree = SOURCE_ROOT; };
 		172EA4DEE36E904A1A1CA822 /* StoredZIP.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StoredZIP.swift; path = Core/StoredZIP.swift; sourceTree = "<group>"; };
 		424092A96CD971389484FF48 /* Module.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Module.swift; path = Core/Module.swift; sourceTree = "<group>"; };
 		4F059FCEF8A8330C554E95DB /* LingroveUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LingroveUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -107,6 +108,7 @@
 		40B38007BD8D80C37040D6A1 = {
 			isa = PBXGroup;
 			children = (
+				AA2100000000000000000001 /* BuildNumber.xcconfig */,
 				9B6F6AE4A8D7E1594AC2947C /* Products */,
 				8CEBDFA2714176531A19016E /* Frameworks */,
 				A70E3FED0697FD4C3E50C7D0 /* Lingrove */,
@@ -459,12 +461,12 @@
 		};
 		78F1ECB7F802CDE13D8D00FA /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA2100000000000000000001 /* BuildNumber.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = A23G28RL2L;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -505,12 +507,12 @@
 		};
 		C44A88CED0D1BB1D64EDC2A4 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = AA2100000000000000000001 /* BuildNumber.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = A23G28RL2L;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;

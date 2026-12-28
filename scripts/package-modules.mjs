@@ -1,6 +1,7 @@
-import { readFile, writeFile, mkdir, cp, rm, rename } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, cp, rm, rename, mkdtemp, readdir, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { moduleBuildVersion } from './build-version.mjs';
 const root = path.resolve(import.meta.dirname, '..');
@@ -86,6 +87,48 @@ await writeFile(path.join(root, 'dist/.nojekyll'), '');
 const hostname = new URL(base).hostname;
 if (!hostname.endsWith('.github.io'))
   await writeFile(path.join(root, 'dist/CNAME'), hostname + '\n');
+
+if (snapshot) {
+  // Serve only completed snapshots while dist is being rebuilt.
+  const cache = path.join(await realpath(root), 'build', 'debug-site');
+  await mkdir(cache, { recursive: true });
+  if (await realpath(cache) !== cache) throw new Error('Debug snapshot cache must be inside the project');
+  const current = path.join(cache, 'current');
+  const previous = await readFile(current, 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  const generation = await mkdtemp(path.join(cache, 'site-'));
+  const name = path.basename(generation);
+  const marker = path.join(cache, `${name}.tmp`);
+  try {
+    await cp(path.join(root, 'dist'), generation, { recursive: true });
+    await writeFile(marker, name);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await rename(marker, current);
+        break;
+      } catch (error) {
+        if (attempt === 9 || !['EACCES', 'EBUSY', 'EPERM'].includes(error.code)) throw error;
+        await delay(25);
+      }
+    }
+  } catch (error) {
+    await rm(marker, { force: true });
+    if (await realpath(generation) === generation) await rm(generation, { recursive: true, force: true });
+    throw error;
+  }
+  for (const entry of await readdir(cache, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^site-[a-zA-Z0-9]{6}$/.test(entry.name) ||
+        entry.name === name || entry.name === previous) continue;
+    const retired = path.join(cache, entry.name);
+    if (await realpath(retired) !== retired) continue;
+    // Windows can keep old files open until their requests finish.
+    await rm(retired, { recursive: true, force: true }).catch((error) => {
+      console.warn(`Could not remove old debug snapshot ${entry.name}: ${error.message}`);
+    });
+  }
+}
 console.log(
   `Built ${modules.length} module(s), static catalog${packageZip ? ', ZIP archives' : ''} and native bundled resources.`,
 );

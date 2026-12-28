@@ -25,13 +25,15 @@ Xcode 项目已提交，不需要安装工程生成器。Xcode 的 Run、Build�
 手机连接电脑并解锁，信任此电脑并开启“设置 → 隐私与安全性 → 开发者模式”。首次使用先在 Xcode 登录 Apple ID，并确认 Lingrove 的 Signing & Capabilities 中 Team 和 Bundle ID 可用于开发签名。
 
 ```sh
-npm run ios:install                            # 自动选择唯一已配对设备，构建并安装 Debug
+npm run ios:install                            # 先构建 Debug，再检查设备；无设备时跳过安装
 npm run ios:install -- --list                   # 查看设备名称和 Identifier
 npm run ios:install -- --device '李乔的 iPhone'  # 多台设备时指定名称，也可使用 UDID / Identifier
 npm run ios:install -- --team YOUR_TEAM_ID      # 可选：覆盖本次构建的签名 Team
 ```
 
-支持 USB 和已在 Xcode 配对的无线连接；安装时设备须在线。多台已配对设备时需要明确指定目标。脚本从任意目录通过 `node /项目路径/scripts/install-ios.mjs` 运行也可。构建会自动更新并校验所有内置子应用，成功后才安装到设备；签名或构建失败会停止。Debug 产物保留在 `build/ios-device/Build/Products/Debug-iphoneos/Lingrove.app`，安装后在手机上打开 Lingrove。
+默认先通过 `xcodebuild` 编译 Debug，再用 `xcrun devicectl` 检查 USB/无线设备；编译不要求连接设备，但需要已配置的签名。没有匹配设备或设备查询超时时，保留已编译 App 并跳过安装；多台匹配设备时仍需通过 `--device` 明确选择。`--list` 仅查看设备，不编译。构建或签名失败会停止，只有安装命令成功后才报告已安装。
+
+脚本从任意目录通过 `node /项目路径/scripts/install-ios.mjs` 运行也可。构建会自动更新并校验内置子应用。Debug 产物保留在 `build/ios-device/Build/Products/Debug-iphoneos/Lingrove.app`，安装后在手机上打开 Lingrove；跳过安装不代表已安装到手机。
 
 ## 子应用界面规范
 
@@ -47,7 +49,7 @@ npm run ios:install -- --team YOUR_TEAM_ID      # 可选：覆盖本次构建的
 
 ## 唯一的宿主后端接口
 
-原生冷启动及回到前台时通过 HTTPS 请求 `HostConfig.json` 中的更新目录：调试模式使用 `snapshotCatalogURL`（`snapshot/catalog.snapshot.json`），正常模式使用 `catalogURL`（`catalog.json`）。目录可以是 CDN 上的静态 `catalog.json`，无需动态业务服务器、登录鉴权或发布密钥。接口返回 HTTP 200 和普通 JSON：
+原生冷启动及回到前台时通过 HTTPS 请求 `HostConfig.json` 中的更新目录：开发模式使用 `snapshotCatalogURL`（`snapshot/catalog.snapshot.json`），正常模式使用 `catalogURL`（`catalog.json`）。目录可以是 CDN 上的静态 `catalog.json`，无需动态业务服务器、登录鉴权或发布密钥。接口返回 HTTP 200 和普通 JSON：
 
 ```json
 {"modules": []}
@@ -130,11 +132,11 @@ Web 和 iOS 共用 `.github/actions/publish-pages`：先只读检查发布源，
 
 ## 更新行为
 
-Debug 宿主设置的“开发模式”分区只提供调试模式，默认关闭。冷启动、回到前台及切换模式后关闭设置页时都刷新当前目录：调试模式读取 `snapshot/catalog.snapshot.json`，正常模式读取 `catalog.json`。两种目录均提供 `downloadUrl`、`size`、`sha256` 和 `webUrl`（HTML 入口）。宿主共用安装与加载逻辑：有 ZIP 时优先安装并从本地加载，SHA-256 与下载包或内置资源相同时跳过下载；没有 ZIP 时才直接加载 HTML。调试模式使用所选服务器下的 snapshot 目录及资源，支持本地 HTTP；正式模式只允许 HTTPS。调试目录未配置或请求失败时不回退到正式目录。Release 宿主始终使用正式目录。
+Debug 宿主设置提供“开发模式”，默认关闭。冷启动、回到前台及切换模式后关闭设置页时都刷新当前目录：开发模式读取 `snapshot/catalog.snapshot.json`，正常模式读取 `catalog.json`。两种目录均提供 `downloadUrl`、`size`、`sha256` 和 `webUrl`（HTML 入口）。宿主共用安装与加载逻辑：有 ZIP 时优先安装并从本地加载，SHA-256 与下载包或内置资源相同时跳过下载；没有 ZIP 时才直接加载 HTML。开发模式使用所选服务器下的 snapshot 目录及资源，支持本地 HTTP；正式模式只允许 HTTPS。调试目录未配置或请求失败时不回退到正式目录。Release 宿主始终使用正式目录。
 
 目录按 URL 分别缓存，刷新应用名称、介绍和列表成员，新增应用会出现，下架应用从列表隐藏；不删除已有学习数据或为同步列表删除安装包。请求失败时保留当前渠道的缓存列表，尚无缓存时保留可用本地应用。切换模式会取消旧请求，防止旧渠道的响应覆盖新列表。
 
-调试模式左侧箭头展开地址列表，右侧开关控制启用。可添加多个服务器地址，单选地址后开启调试；连接和入口检测通过后才启用，失败时保持关闭。切换、修改或删除当前地址会关闭调试并取消旧检测。关闭设置时保存非空地址。调试开启时显示刷新按钮；点击后先绕过缓存拉取 `snapshot/catalog.snapshot.json` 并同步应用列表，再重新加载子应用。正常模式仅在版本或 SHA-256 变化时下载正式 ZIP，并保留上一构建用于启动失败回退。
+开发模式左侧箭头展开地址列表，右侧开关控制启用。可添加多个服务器地址，单选地址后开启调试；连接和入口检测通过后才启用，失败时保持关闭。切换、修改或删除当前地址会关闭调试并取消旧检测。关闭设置时保存非空地址。调试开启时显示刷新按钮；点击后先绕过缓存拉取 `snapshot/catalog.snapshot.json` 并同步应用列表，再重新加载子应用。正常模式仅在版本或 SHA-256 变化时下载正式 ZIP，并保留上一构建用于启动失败回退。
 
 - 首页立即展示；冷启动检查完成前暂不进入模块。
 - 检查目录中的所有模块，逐个下载兼容的新版本；目录中新模块也会安装。
@@ -259,25 +261,25 @@ xcodebuild -project ios/Lingrove.xcodeproj -scheme Lingrove \
 
 前端测试使用模拟模型响应，不调用收费服务。WebKit 集成测试使用本地模拟响应验证原生 SSE 转发、域名拦截和持久存储。iOS UI 测试检查内置 Vue 页面、通信桥和跨重启偏好保存；请在专用测试模拟器运行。
 
-## 调试模式与服务器资源
+## 开发模式与服务器资源
 
 手动构建、自动监听和 Release 构建共用 `node_modules/.cache/lingrove/build.lock` 系统文件锁，从清理 `dist/` 到编译、打包和同步内置资源全程串行执行。已有构建运行时，新构建会提示等待；构建结束、失败或持锁进程退出后系统自动释放锁，无需删除锁文件。锁文件保留在 `dist/` 外，不随构建清理，也不提交到 Git。
 
-默认 `npm run build` 在 `snapshot/` 下输出不压缩的 JS/CSS、source map、`catalog.snapshot.json` 和 `packages/` ZIP，并更新离线内置资源及其 ZIP hash 索引。`npm run build:release` 在 `dist/` 根目录输出正式 HTML、`app/` 下的压缩网页资源、`packages/` 下的 ZIP 和 `catalog.json`。Xcode 的 Run 和默认构建使用 Debug，Archive 使用 Release。宿主设置只有调试模式开关，默认关闭；开启时显示刷新按钮。展开调试模式可添加和选择服务器地址，连接检测通过后才启用。切换、修改或删除当前地址会关闭调试；关闭设置时保存非空地址并重新加载子应用。Release 构建不提供调试服务器设置；ZIP 更新和缺少 ZIP 时的 HTTPS HTML 加载与 Debug 共用。
+默认 `npm run build` 在 `snapshot/` 下输出不压缩的 JS/CSS、source map、`catalog.snapshot.json` 和 `packages/` ZIP，并更新离线内置资源及其 ZIP hash 索引。`npm run build:release` 在 `dist/` 根目录输出正式 HTML、`app/` 下的压缩网页资源、`packages/` 下的 ZIP 和 `catalog.json`。Xcode 的 Run 和默认构建使用 Debug，Archive 使用 Release。宿主设置只有开发模式开关，默认关闭；开启时显示刷新按钮。展开开发模式可添加和选择服务器地址，连接检测通过后才启用。切换、修改或删除当前地址会关闭调试；关闭设置时保存非空地址并重新加载子应用。Release 构建不提供调试服务器设置；ZIP 更新和缺少 ZIP 时的 HTTPS HTML 加载与 Debug 共用。
 
 1. 执行 `npm run debug:serve`，默认使用端口 8000（可用 `npm run debug:serve -- --port 8080` 修改）。构建前先检测端口；若被占用，显示 PID、用户、启动时间和完整命令，并提示 `[Y/n]`，直接回车或输入 `y` 确认后发送终止请求，等待端口释放再继续；输入 `n` 或按 Ctrl+C 取消启动。非交互运行不会终止占用进程。首次 Debug 构建成功后自动启动服务，并持续监听源码修改，启动时打印可用的局域网 IP 地址；若构建期间端口被其他进程占用，会再次询问确认。按 Ctrl+C 同时停止监听、构建和服务。若已有服务在运行，可另开终端执行 `npm run build:watch`，只启用自动构建。
-2. 在宿主“设置 → 开发模式”展开“调试模式”，添加服务器根地址，例如 `http://192.168.1.10:8000`；单选地址后打开“开启调试模式”，连接检查成功才启用，失败时保持关闭，可修改后重试。关闭设置会保存填写的地址并忽略空白行；点击左上角“返回”加载已启用的资源。手机和电脑需要能互相访问；真机地址不能填电脑的 localhost。
-3. `npm run debug:serve` 以整个 `dist/` 为服务根目录，为 `modules.json` 中的所有子应用提供服务。本地自动构建使用 `npm run build -- --no-zip`，不生成 ZIP，snapshot catalog 只提供 HTML 地址。宿主先读取 `<根地址>/snapshot/catalog.snapshot.json`，再请求 `<根地址>/snapshot/app/<子应用ID>/index.html` 及其 JS/CSS。普通 `npm run build` 和 CI 发布仍生成 ZIP。新增子应用并更新 `modules.json` 后会自动构建，同一个服务地址即可访问，无需为每个子应用单独启动服务。
+2. 在宿主设置中展开“开发模式”，添加服务器根地址，例如 `http://<电脑IP>:<端口>`；单选地址后打开“开启开发模式”，连接检查成功才启用，失败时保持关闭，可修改后重试。关闭设置会保存填写的地址并忽略空白行；点击左上角“返回”加载已启用的资源。手机和电脑需要能互相访问；真机地址不能填电脑的 localhost。
+3. `npm run debug:serve` 为 `modules.json` 中的所有子应用提供服务，只发布完整构建的资源快照。自动执行 `npm run build`，一次生成 HTML 和 ZIP；同一端口提供两个可填写到宿主的服务器根地址：`http://<电脑IP>:<端口>/` 使用 HTML，`http://<电脑IP>:<端口>/zip/` 使用 ZIP。两个入口都读取各自根地址下的 `snapshot/catalog.snapshot.json`；HTML 入口的目录只保留 `webUrl`，ZIP 入口同时提供 `downloadUrl`、`size`、`sha256` 和 `webUrl`，由宿主下载并校验后加载本地资源。原有根地址始终使用 HTML，不受普通完整构建影响。两种入口共享同一份构建产物，新增子应用并更新 `modules.json` 后自动生效。手动 `npm run build -- --no-zip` 仅生成 HTML，此时 ZIP 入口返回 HTTP 503，重新运行完整构建即可恢复。公网反向代理需同时转发 `/snapshot/` 和 `/zip/` 路径。
 
 本地调试服务不校验 Token，所有来源均可直接访问调试资源；不再生成 Token，也不读取 Token 或局域网认证配置。目录列表已关闭，没有首页的目录返回 `403`。响应统一包含 `X-Lingrove-Debug-Auth: none`。
 
 手机端每个调试地址支持多条自定义 Header，可自由填写名称和值，例如 `X-App-Token` 或 `Authorization`，不再固定字段名或限制值为 6 位。Header 按完整服务器根地址保存在本机 Keychain，留空时不附加，删除全部条目可清空。名称须为有效 HTTP 字段名且不能重复（不区分大小写），值不允许换行或控制字符。宿主为目录、ZIP、HTML 和相对资源请求附加这些 Header，拒绝跟随重定向，不向正式更新站点或模型、语音接口附加调试 Header。服务器返回 HTTP 错误时显示连接失败，不自动弹框或重试。修改服务器脚本后需要重启 `npm run debug:serve`；修改原生客户端后需要更新宿主 App。
 
-调试模式在启动、启用和刷新时读取调试服务器的 `catalog.json`，同步首页名称及各语言介绍。显示信息仅在当前调试会话中使用；关闭调试或切换服务器时恢复本地安装信息，不改写安装记录、资源版本或域名授权。
+开发模式在启动、启用和刷新时读取调试服务器的 `catalog.json`，同步首页名称及各语言介绍。显示信息仅在当前调试会话中使用；关闭调试或切换服务器时恢复本地安装信息，不改写安装记录、资源版本或域名授权。
 
-4. 保存子应用源码、静态资源、manifest、共享 SDK 或构建配置后，自动执行 `npm run build`。连续保存会合并处理，构建期间的新修改会在当前构建完成后再执行一次。生成产物、依赖目录和测试文件不触发构建。构建完成后点击宿主设置旁的“重新加载子应用”，先拉取调试目录、更新应用列表，再刷新所有应用。设置页在调试模式显示页面刷新状态，正常模式显示正式包检查和下载状态；详情保留最近完成时间和失败原因。应用来源为调试服务器、宿主内置或 Release 下载。调试详情展示调试目录版本和实际资源地址，本地详情展示资源版本、文件名及下载地址。调试服务器回退时跟随实际资源更新来源，已保存学习数据不受刷新影响。
+4. 保存子应用源码、静态资源、manifest、共享 SDK 或构建配置后，自动执行 `npm run build`。连续保存会合并处理，构建期间的新修改会在当前构建完成后再执行一次。生成产物、依赖目录和测试文件不触发构建。构建完成后点击宿主设置旁的“重新加载子应用”，先拉取调试目录、更新应用列表，再刷新所有应用。设置页在开发模式显示页面刷新状态，正常模式显示正式包检查和下载状态；详情保留最近完成时间和失败原因。应用来源为调试服务器、宿主内置或 Release 下载。调试详情展示调试目录版本和实际资源地址，本地详情展示资源版本、文件名及下载地址。调试服务器回退时跟随实际资源更新来源，已保存学习数据不受刷新影响。
 
-正式安装包下载请求超时为 5 分钟，单次传输总时限为 15 分钟；更新目录查询超时为 1 分钟。切换调试模式会立即取消旧请求。
+正式安装包下载请求超时为 5 分钟，单次传输总时限为 15 分钟；更新目录查询超时为 1 分钟。切换开发模式会立即取消旧请求。
 
 调试服务禁用 HTTP 缓存且不压缩响应；每次重载会重建 WebView 并取消旧请求，未保存的页面状态会清空，已保存数据保留。服务器地址会持久保存；清空即可恢复本地资源。调试失败时可在错误页重新加载。Debug 支持局域网 HTTP 和 Safari Web Inspector。
 

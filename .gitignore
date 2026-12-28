@@ -12,3 +12,4 @@ DerivedData/
 ios/Lingrove/Resources/BuiltinModules/
 
 ios/Lingrove/Resources/BuiltinModuleHashes.json
+/ios/Configuration/LocalBuild.xcconfig

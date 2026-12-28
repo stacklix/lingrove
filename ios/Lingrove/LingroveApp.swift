@@ -1,5 +1,4 @@
 import SwiftUI
-import Security
 
 // Dynamic colors shared by the native shell and the embedded page background.
 enum LingroveTheme {
@@ -74,13 +73,13 @@ struct HomeView: View {
     @State private var modelError = ""
     #if DEBUG
     @State private var debugServers = DebugServerSettings.load()
-    @State private var debugSettingsExpanded = false
+    @State private var showingDebugServers = false
     @State private var testingAddressID: String?
     @State private var connectionMessages: [String: String] = [:]
     @State private var failedAddresses: Set<String> = []
     @State private var connectionTest: Task<Void, Never>?
     @State private var connectionTestID = UUID()
-    @State private var debugHeadersEditor: DebugHeadersEditorSession?
+    @State private var debugServerEditor: DebugServerEditorSession?
     @State private var debugCredentialsChanged = false
     @AppStorage(HostConfiguration.resourceModePreferenceKey) private var resourceMode = ChildAppResourceMode.bundled
     private var debugEnabled: Bool { resourceMode == .debug }
@@ -200,62 +199,28 @@ struct HomeView: View {
             .navigationDestination(isPresented: $showingSettings) {
                 Form {
                     #if DEBUG
-                    Group {
-                        Section("开发模式") {
+                    Section {
+                        Button { showingDebugServers = true } label: {
                             HStack(spacing: 12) {
-                                Button {
-                                    withAnimation { debugSettingsExpanded.toggle() }
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: debugSettingsExpanded ? "chevron.down" : "chevron.right")
-                                            .font(.footnote.weight(.semibold))
-                                            .frame(width: 16)
-                                            .accessibilityHidden(true)
-                                        Text("调试模式")
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityValue(debugSettingsExpanded ? Text("已展开") : Text("已折叠"))
-                                .accessibilityIdentifier("debug-settings-disclosure")
+                                Text("调试模式")
+                                Spacer(minLength: 8)
                                 if testingAddressID != nil { ProgressView().accessibilityLabel("正在测试…") }
-                                Toggle("开启调试模式", isOn: Binding(get: { debugEnabled }, set: setDebugEnabled))
-                                    .labelsHidden()
-                                    .disabled(debugServers.activeID == nil || testingAddressID != nil)
-                                    .accessibilityIdentifier("debug-mode-toggle")
+                                Text(debugEnabled ? (debugServers.activeServer?.displayName ?? AppLanguage.text("已关闭")) : AppLanguage.text("已关闭"))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.trailing)
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                             }
-                            if debugSettingsExpanded {
-                                ForEach(debugServers.addresses) { server in
-                                    DebugAddressRow(
-                                        serverID: server.id,
-                                        address: Binding(
-                                            get: { debugServers.addresses.first { $0.id == server.id }?.url ?? "" },
-                                            set: { updateDebugAddress(server.id, url: $0) }
-                                        ),
-                                        selected: debugServers.activeID == server.id,
-                                        testing: testingAddressID == server.id,
-                                        message: connectionMessages[server.id],
-                                        failed: failedAddresses.contains(server.id),
-                                        onHeaders: { editDebugHeaders(server.id) },
-                                        onSelect: { selectDebugAddress(server.id) },
-                                        onDelete: { removeDebugAddress(server.id) }
-                                    )
-                                }
-                                Button("添加调试地址", systemImage: "plus") {
-                                    debugServers.addresses.append(DebugServerAddress())
-                                }
-                                .accessibilityIdentifier("debug-add-address")
-                                Text("选择地址后开启调试模式，连接成功才会启用。关闭设置时保存非空地址。")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                            if !store.notice.isEmpty {
-                                Text(store.notice).font(.footnote).foregroundStyle(.secondary)
-                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
-                        .hostSettingsRowBackground()
-                        HostAppUpdateSection()
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("debug-settings-entry")
+                        if !store.notice.isEmpty {
+                            Text(store.notice).font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
+                    .hostSettingsRowBackground()
                     Section {
                         ForEach(store.modules) { module in
                             NavigationLink {
@@ -279,7 +244,6 @@ struct HomeView: View {
                         }
                     }
                     .hostSettingsRowBackground()
-                    GitHubBuildStatusSection(isPresented: showingSettings)
                     #endif
                     Section("外观") {
                         Picker("主题", selection: $draftAppearance) {
@@ -338,13 +302,21 @@ struct HomeView: View {
                 .hostSettingsBackground()
                 .environment(\.editMode, $moduleEditMode)
                 #if DEBUG
-                .sheet(item: $debugHeadersEditor) { session in
-                    DebugHeadersEditor(session: session) { headers in
-                        try saveDebugHeaders(headers, session: session)
-                    }
-                    .id(session.id)
-                    .presentationBackground(Color(uiColor: LingroveTheme.background))
-                    .presentationDetents([.medium, .large])
+                .navigationDestination(isPresented: $showingDebugServers) {
+                    DebugServerListView(settings: debugServers, enabled: debugEnabled, testingID: testingAddressID,
+                                        messages: connectionMessages, failedIDs: failedAddresses,
+                                        onSelect: selectDebugAddress, onDisable: { setDebugEnabled(false) },
+                                        onEdit: editDebugServer, onAdd: addDebugServer, onDelete: removeDebugAddress)
+                        .environment(\.editMode, .constant(.inactive))
+                        .sheet(item: $debugServerEditor) { session in
+                            NavigationStack {
+                                DebugServerEditor(session: session, onSave: { name, address, headers in
+                                    try saveDebugServer(name: name, address: address, headers: headers, session: session)
+                                }, onDelete: { try removeDebugAddress(session.serverID) })
+                            }
+                            .presentationDetents([.large])
+                            .presentationDragIndicator(.visible)
+                        }
                 }
                 #endif
                 .navigationDestination(isPresented: $showingLLMSettings) {
@@ -452,7 +424,6 @@ struct HomeView: View {
                 connectionMessages[addressID] = result.message
             } catch {
                 guard !Task.isCancelled, connectionTestID == testID, showingSettings else { return }
-                debugSettingsExpanded = true
                 failedAddresses.insert(addressID)
                 connectionMessages[addressID] = "连接失败：\(error.localizedDescription)"
             }
@@ -460,50 +431,72 @@ struct HomeView: View {
             testingAddressID = nil
         }
     }
-    private func editDebugHeaders(_ id: String) {
+    private func addDebugServer() {
+        debugServerEditor = DebugServerEditorSession(serverID: UUID().uuidString, name: "", address: "", headers: [], isNew: true)
+    }
+    private func editDebugServer(_ id: String) {
         guard let server = debugServers.addresses.first(where: { $0.id == id }) else { return }
         do {
-            let headers = try DebugServerHeaderStore.load(address: server.url)
-            debugHeadersEditor = DebugHeadersEditorSession(serverID: id, address: server.url, headers: headers)
+            let headers = server.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? [] : try DebugServerHeaderStore.load(address: server.url)
+            debugServerEditor = DebugServerEditorSession(serverID: id, name: server.displayName, address: server.url, headers: headers)
         } catch {
             connectionMessages[id] = error.localizedDescription
             failedAddresses.insert(id)
         }
     }
-    private func saveDebugHeaders(_ headers: [DebugServerHeader], session: DebugHeadersEditorSession) throws {
-        guard let index = debugServers.addresses.firstIndex(where: { $0.id == session.serverID }),
-              debugServers.addresses[index].url == session.address else {
+    private func saveDebugServer(name: String, address: String, headers: [DebugServerHeader], session: DebugServerEditorSession) throws {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw ModuleError.invalid("请输入服务器名称。") }
+        let index = debugServers.addresses.firstIndex(where: { $0.id == session.serverID })
+        guard session.isNew ? index == nil : index.map({ debugServers.addresses[$0].url == session.address }) == true else {
+            throw ModuleError.invalid("服务器配置已更改，请重新打开后修改。")
+        }
+        let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = try DebugServer.normalized(address)
+        guard !normalized.isEmpty else {
             throw ModuleError.invalid("请先填写调试服务器地址。")
         }
-        try DebugServerHeaderStore.save(headers, address: session.address)
-        if testingAddressID == session.serverID { clearConnectionTest() }
-        connectionMessages[session.serverID] = nil
-        failedAddresses.remove(session.serverID)
-        if debugServers.activeID == session.serverID {
-            debugCredentialsChanged = true
-            if debugEnabled { setResourceMode(.bundled) }
+        guard !debugServers.addresses.contains(where: {
+            $0.id != session.serverID && (try? DebugServer.normalized($0.url)) == normalized
+        }) else { throw ModuleError.invalid("该服务器地址已存在。") }
+        let headers = try DebugServer.validatedHeaders(headers)
+        let connectionChanged = address != session.address || headers != session.headers
+        // Write credentials successfully before committing either draft to settings.
+        try DebugServerHeaderStore.save(headers, address: address)
+        if let index {
+            debugServers.addresses[index].name = name
+            debugServers.addresses[index].url = address
+        } else {
+            debugServers.addresses.append(DebugServerAddress(id: session.serverID, url: address, name: name))
+        }
+        let shouldReconnect = connectionChanged && (testingAddressID == session.serverID || (debugEnabled && debugServers.activeID == session.serverID))
+        if connectionChanged {
+            if testingAddressID == session.serverID { clearConnectionTest() }
+            connectionMessages[session.serverID] = nil
+            failedAddresses.remove(session.serverID)
+            if debugServers.activeID == session.serverID { debugCredentialsChanged = true }
         }
         debugServers.save()
+        if shouldReconnect { setDebugEnabled(true) }
     }
     private func selectDebugAddress(_ id: String) {
-        guard debugServers.activeID != id else { return }
+        guard debugServers.addresses.contains(where: { $0.id == id }),
+              !(debugEnabled && debugServers.activeID == id), testingAddressID != id else { return }
         clearConnectionTest()
         if debugEnabled { setResourceMode(.bundled) }
         debugServers.activeID = id
-        connectionMessages.removeAll()
-        failedAddresses.removeAll()
+        setDebugEnabled(true)
     }
-    private func updateDebugAddress(_ id: String, url: String) {
-        if testingAddressID == id { clearConnectionTest() }
-        if debugServers.activeID == id && debugEnabled { setResourceMode(.bundled) }
-        connectionMessages[id] = nil
-        failedAddresses.remove(id)
-        debugServers.updateAddress(id: id, url: url)
-    }
-    private func removeDebugAddress(_ id: String) {
+    private func removeDebugAddress(_ id: String) throws {
+        guard let server = debugServers.addresses.first(where: { $0.id == id }) else { return }
+        let normalized = try? DebugServer.normalized(server.url)
+        let sharedAddress = debugServers.addresses.contains { $0.id != id && (try? DebugServer.normalized($0.url)) == normalized }
+        if let normalized, !normalized.isEmpty && !sharedAddress { try DebugServerHeaderStore.save([], address: server.url) }
         if testingAddressID == id { clearConnectionTest() }
         if debugServers.activeID == id && debugEnabled { setResourceMode(.bundled) }
         debugServers.removeAddress(id: id)
+        debugServers.save()
         connectionMessages[id] = nil
         failedAddresses.remove(id)
     }
@@ -512,9 +505,9 @@ struct HomeView: View {
         #if DEBUG
         clearConnectionTest()
         debugServers = DebugServerSettings.load()
-        debugSettingsExpanded = false
+        showingDebugServers = false
         debugCredentialsChanged = false
-        debugHeadersEditor = nil
+        debugServerEditor = nil
         initialDebugAddress = DebugServer.activeAddress
         connectionMessages.removeAll()
         failedAddresses.removeAll()
@@ -528,7 +521,7 @@ struct HomeView: View {
     private func finishSettings() {
         #if DEBUG
         clearConnectionTest()
-        debugHeadersEditor = nil
+        debugServerEditor = nil
         if DebugServer.available { debugServers.save() }
         guard DebugServer.available,
               initialResourceMode != resourceMode || initialDebugAddress != DebugServer.activeAddress || debugCredentialsChanged else { return }
@@ -549,43 +542,6 @@ private struct ModuleListButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(Color(uiColor: LingroveTheme.accent).opacity(configuration.isPressed ? 0.08 : 0))
-    }
-}
-
-struct HostAppRelease: Decodable {
-    let version: String
-    let build: String
-    let configuration: String
-    let builtAt: Date
-    let manifestURL: URL
-
-    func isNewer(than currentVersion: String, build currentBuild: String) -> Bool {
-        guard let remote = Version(version), let current = Version(currentVersion) else { return false }
-        if remote != current { return remote > current }
-        func parts(_ value: String) -> [Int]? {
-            let components = value.split(separator: ".", omittingEmptySubsequences: false)
-            guard !components.isEmpty, components.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } }) else { return nil }
-            let numbers = components.compactMap { Int($0) }
-            return numbers.count == components.count ? numbers : nil
-        }
-        guard var remoteBuild = parts(build), var localBuild = parts(currentBuild) else { return false }
-        let count = max(remoteBuild.count, localBuild.count)
-        remoteBuild += Array(repeating: 0, count: count - remoteBuild.count)
-        localBuild += Array(repeating: 0, count: count - localBuild.count)
-        return localBuild.lexicographicallyPrecedes(remoteBuild)
-    }
-
-    var installURL: URL? {
-        guard manifestURL.scheme == "https", manifestURL.host == "lingrove.stackli.me",
-              manifestURL.user == nil, manifestURL.password == nil,
-              manifestURL.port == nil, manifestURL.query == nil, manifestURL.fragment == nil,
-              manifestURL.path.hasPrefix("/ios/manifest-"), manifestURL.path.hasSuffix(".plist") else { return nil }
-        var components = URLComponents()
-        components.scheme = "itms-services"
-        components.host = ""
-        components.queryItems = [URLQueryItem(name: "action", value: "download-manifest"),
-                                 URLQueryItem(name: "url", value: manifestURL.absoluteString)]
-        return components.url
     }
 }
 

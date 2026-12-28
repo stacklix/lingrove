@@ -142,7 +142,7 @@ test('both channels publish matching ZIP and HTML resources with bundled package
     assert.match(invalid.stderr, /only supported for local snapshot/);
     for (const configuredToken of ['', 'invalid', undefined]) {
       const serverEnv = { ...env, PYTHONUTF8: '1', LINGROVE_DEBUG_TOKEN: configuredToken ?? '' };
-      const server = spawn('python3', ['scripts/serve-debug.py', '--port', '0'], {
+      const server = spawn('python3', ['scripts/serve-debug.py', '--host', '127.0.0.1', '--port', '0'], {
         cwd: root,
         env: serverEnv,
       });
@@ -160,7 +160,7 @@ test('both channels publish matching ZIP and HTML resources with bundled package
           });
           server.stdout.on('data', (chunk) => {
             output += chunk;
-            const port = /http:\/\/localhost:(\d+)/.exec(output)?.[1];
+            const port = /http:\/\/127\.0\.0\.1:(\d+)/.exec(output)?.[1];
             if (port) {
               clearTimeout(timeout);
               resolve(`http://127.0.0.1:${port}`);
@@ -197,6 +197,23 @@ test('both channels publish matching ZIP and HTML resources with bundled package
           assert.equal(listing.status, 403);
           assert.equal(listing.headers.get('cache-control'), 'no-store');
           assert.doesNotMatch(await listing.text(), /href=|example/);
+        }
+        if (configuredToken === undefined) {
+          const source = await readFile(compiler, 'utf8');
+          await writeFile(compiler, 'process.exit(1);');
+          const failed = spawnSync(process.execPath, ['scripts/build-modules.mjs', '--no-zip'], {
+            cwd: root, env, encoding: 'utf8',
+          });
+          assert.notEqual(failed.status, 0);
+          await assert.rejects(readFile(path.join(root, 'dist/snapshot/catalog.snapshot.json')), {
+            code: 'ENOENT',
+          });
+          const oldCatalog = await request('/snapshot/catalog.snapshot.json');
+          assert.equal(oldCatalog.status, 200);
+          assert.equal(await (await request('/snapshot/app/example/index.html')).text(), '<p>Example</p>');
+          await writeFile(compiler, source.replace('<p>Example</p>', '<p>Updated</p>'));
+          run(process.execPath, ['scripts/build-modules.mjs', '--no-zip']);
+          assert.equal(await (await request('/snapshot/app/example/index.html')).text(), '<p>Updated</p>');
         }
       } finally {
         if (server.exitCode === null && server.signalCode === null) {

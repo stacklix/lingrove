@@ -17,7 +17,7 @@ def verify(bundle):
     assert 'NSLocalNetworkUsageDescription' not in info, 'Release includes debug local-network configuration'
     executable = (bundle / info['CFBundleExecutable']).read_bytes()
     for marker in (
-        b'DebugServer', b'GitHubBuildStatus', b'DebugAddressRow', b'ModuleDeveloperDetailsView',
+        b'DebugServer', b'DebugAddressRow', b'ModuleDeveloperDetailsView',
         b'ModuleReloadRecord', b'debug.servers', b'modules.reloadHistory', b'module-refresh',
         b'snapshot/catalog.snapshot.json', b'snapshotCatalogURL',
         b'DebugServerHeader', b'DebugServerHeaderStore',

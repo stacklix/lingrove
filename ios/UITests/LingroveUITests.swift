@@ -270,278 +270,204 @@ final class LingroveUITests: XCTestCase {
         XCTAssertTrue(letter.waitForExistence(timeout:5)); letter.tap()
         XCTAssertTrue(app.webViews.buttons["练习这个字母 →"].waitForExistence(timeout:5))
     }
-    private func tapSwitch(_ element: XCUIElement) {
-        element.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+    private func debugSelections(_ app: XCUIApplication) -> XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-address-select-"))
     }
-    private func debugFields(_ app: XCUIApplication) -> XCUIElementQuery {
-        app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-address-"))
+    private func debugID(_ selection: XCUIElement) -> String {
+        String(selection.identifier.dropFirst("debug-address-select-".count))
     }
-    private func addressID(_ field: XCUIElement) -> String {
-        String(field.identifier.dropFirst("debug-address-".count))
+    private func openDebugEditor(_ app: XCUIApplication, id: String) {
+        app.buttons["debug-address-menu-\(id)"].tap()
+        app.buttons["debug-address-edit-\(id)"].tap()
+        XCTAssertTrue(app.textFields["debug-server-name"].waitForExistence(timeout: 5))
     }
-    private func addressSelection(_ app: XCUIApplication, _ field: XCUIElement) -> XCUIElement {
-        app.buttons["debug-address-select-\(addressID(field))"]
-    }
-    private func addressResult(_ app: XCUIApplication, _ field: XCUIElement) -> XCUIElement {
-        app.staticTexts["debug-address-result-\(addressID(field))"]
-    }
-    private func replaceDebugAddress(_ field: XCUIElement, _ value: String) {
+    private func replaceDebugText(_ field: XCUIElement, _ value: String) {
         let original = field.value as? String ?? ""
-        let count = original == field.placeholderValue ? 0 : original.count
         field.tap()
-        if count > 0 {
+        if !original.isEmpty && original != field.placeholderValue {
             field.press(forDuration: 1.2)
             let selectAll = XCUIApplication().menuItems.matching(NSPredicate(format: "label IN %@", ["全选", "Select All"])).firstMatch
-            XCTAssertTrue(selectAll.waitForExistence(timeout: 3))
-            selectAll.tap()
+            XCTAssertTrue(selectAll.waitForExistence(timeout: 3)); selectAll.tap()
         }
         field.typeText(value)
-        XCTAssertEqual(field.value as? String, value)
         field.typeText("\n")
+        XCTAssertEqual(field.value as? String, value)
+    }
+    private func addDebugServer(_ app: XCUIApplication, name: String, url: String) -> String {
+        let before = Set(debugSelections(app).allElementsBoundByIndex.map(\.identifier))
+        app.buttons["debug-add-address"].tap()
+        replaceDebugText(app.textFields["debug-server-name"], name)
+        replaceDebugText(app.textFields["debug-server-url"], url)
+        app.buttons["debug-server-save"].tap()
+        XCTAssertTrue(app.textFields["debug-server-name"].waitForNonExistence(timeout: 5))
+        let added = debugSelections(app).allElementsBoundByIndex.first { !before.contains($0.identifier) }
+        XCTAssertNotNil(added)
+        return added.map(debugID) ?? "missing"
     }
     private func prepareDebugSettings(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["应用设置"].waitForExistence(timeout: 20))
         app.buttons["应用设置"].tap()
-        app.buttons["debug-settings-disclosure"].tap()
-        let mode = app.switches["debug-mode-toggle"].firstMatch
-        XCTAssertTrue(mode.waitForExistence(timeout: 5))
-        if mode.value as? String == "1" { tapSwitch(mode) }
-        let deletes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-address-delete-"))
+        XCTAssertFalse(app.switches["debug-mode-toggle"].exists)
+        app.buttons["debug-settings-entry"].tap()
+        XCTAssertTrue(app.buttons["debug-mode-off"].waitForExistence(timeout: 5))
+        app.buttons["debug-mode-off"].tap()
         for _ in 0..<20 {
-            guard deletes.firstMatch.exists else { break }
-            deletes.firstMatch.tap()
+            guard let selection = debugSelections(app).allElementsBoundByIndex.first else { break }
+            let id = debugID(selection)
+            app.buttons["debug-address-menu-\(id)"].tap()
+            app.buttons["debug-address-delete-\(id)"].tap()
+            app.alerts.buttons["删除"].tap()
+            XCTAssertTrue(selection.waitForNonExistence(timeout: 5))
         }
-        XCTAssertEqual(debugFields(app).count, 0)
-        app.buttons["debug-add-address"].tap()
-        XCTAssertEqual(debugFields(app).count, 1)
+        XCTAssertEqual(debugSelections(app).count, 0)
+        XCTAssertTrue(app.buttons["debug-mode-off"].isSelected)
     }
-    func testDebugModeSwitchControlsHostRefreshAndPersists() throws {
+    private func debugTestServer(token: String? = nil) throws -> NWListener {
         let listener = try NWListener(using: .tcp, on: .any)
         let ready = expectation(description: "Debug server ready")
         listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         listener.newConnectionHandler = { connection in
             connection.start(queue: .global())
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
-                let body = #"{"modules":[{"id":"sentra","name":"Sentra","entry":"index.html","version":"20261023","minHostVersion":"1.3.0","bridgeVersion":1,"stateSchemaVersion":1,"allowedOrigins":[]}]}"#
-                let response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
-                connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
-            }
-        }
-        listener.start(queue: .global())
-        defer { listener.cancel() }
-        wait(for: [ready], timeout: 5)
-        let url = "http://127.0.0.1:\(try XCTUnwrap(listener.port).rawValue)"
-        let app = XCUIApplication()
-        app.launchArguments += ["-app.language", "zh-Hans", "-AppleLanguages", "(zh-Hans)"]
-        app.launch()
-        prepareDebugSettings(app)
-        let first = debugFields(app).element(boundBy: 0)
-        replaceDebugAddress(first, url)
-        app.buttons["debug-add-address"].tap()
-        let second = debugFields(app).element(boundBy: 1)
-        replaceDebugAddress(second, url + "/second")
-        let firstID = addressID(first), secondID = addressID(second)
-        func enable(_ field: XCUIElement) {
-            addressSelection(app, field).tap()
-            XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
-            tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-            XCTAssertTrue(addressResult(app, field).waitForExistence(timeout: 15))
-            XCTAssertTrue(addressResult(app, field).label.contains("连接成功"))
-            XCTAssertTrue(addressSelection(app, field).isSelected)
-            XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "1")
-        }
-        enable(first)
-        app.buttons["debug-settings-disclosure"].tap()
-        XCTAssertEqual(debugFields(app).count, 0)
-        XCTAssertTrue(app.switches["debug-mode-toggle"].firstMatch.isHittable)
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
-        app.buttons["debug-settings-disclosure"].tap()
-        enable(second)
-        XCTAssertFalse(addressSelection(app, first).isSelected)
-        let addressesScreenshot = XCTAttachment(screenshot: app.screenshot())
-        addressesScreenshot.name = "Multiple-debug-addresses-one-active"
-        addressesScreenshot.lifetime = .keepAlways
-        add(addressesScreenshot)
-        // Editing a selected address disables it until a fresh check passes.
-        replaceDebugAddress(second, "http://127.0.0.1:1")
-        XCTAssertTrue(addressSelection(app, second).isSelected)
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        XCTAssertTrue(addressResult(app, second).waitForExistence(timeout: 15))
-        XCTAssertTrue(addressResult(app, second).label.contains("连接失败"))
-        XCTAssertTrue(addressSelection(app, second).isSelected)
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
-        replaceDebugAddress(second, url + "/second")
-        enable(second)
-        app.navigationBars["设置"].buttons.firstMatch.tap()
-        app.terminate(); app.launch()
-        app.buttons["应用设置"].tap()
-        app.buttons["debug-settings-disclosure"].tap()
-        let restoredFirst = app.textFields["debug-address-\(firstID)"]
-        let restoredSecond = app.textFields["debug-address-\(secondID)"]
-        XCTAssertEqual(restoredFirst.value as? String, url)
-        XCTAssertEqual(restoredSecond.value as? String, url + "/second")
-        XCTAssertFalse(addressSelection(app, restoredFirst).isSelected)
-        XCTAssertTrue(addressSelection(app, restoredSecond).isSelected)
-        app.buttons["debug-address-delete-\(secondID)"].tap()
-        XCTAssertFalse(restoredSecond.exists)
-        XCTAssertFalse(addressSelection(app, restoredFirst).isSelected)
-        XCTAssertFalse(app.switches["snapshot-toggle"].exists)
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
-        XCTAssertEqual(debugFields(app).count, 1)
-        addressSelection(app, restoredFirst).tap()
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        XCTAssertTrue(addressResult(app, restoredFirst).waitForExistence(timeout: 15))
-        XCTAssertFalse(app.switches["snapshot-toggle"].exists)
-        XCTAssertTrue(restoredFirst.exists)
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        app.navigationBars["设置"].buttons.firstMatch.tap()
-        XCTAssertFalse(app.buttons["重新加载子应用"].exists)
-        let verso = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Verso")).firstMatch
-        waitForEnabled(verso); verso.tap()
-        XCTAssertTrue(app.webViews.buttons["导入文章"].waitForExistence(timeout: 20))
-    }
-    func testDebugTokenFailureUsesNormalConnectionErrorAndManualSettings() throws {
-        let listener = try NWListener(using: .tcp, on: .any)
-        let ready = expectation(description: "Token protected debug server ready")
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
-        listener.newConnectionHandler = { connection in
-            connection.start(queue: .global())
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, _, _ in
                 let request = String(data: data ?? Data(), encoding: .utf8) ?? ""
-                let authorized = request.components(separatedBy: "\r\n").contains { line in
-                    let fields = line.split(separator: ":", maxSplits: 1)
-                    return fields.count == 2 && fields[0].lowercased() == "x-app-token"
-                        && String(fields[1]).trimmingCharacters(in: .whitespaces) == "Ui12Ab"
-                }
+                let authorized = token.map { token in
+                    request.components(separatedBy: "\r\n").contains { line in
+                        let fields = line.split(separator: ":", maxSplits: 1)
+                        return fields.count == 2 && fields[0].lowercased() == "x-app-token"
+                            && String(fields[1]).trimmingCharacters(in: .whitespaces) == token
+                    }
+                } ?? true
                 let catalog = #"{"modules":[{"id":"sentra","name":"Sentra","entry":"index.html","version":"20261023","minHostVersion":"1.3.0","bridgeVersion":1,"stateSchemaVersion":1,"allowedOrigins":[]}]}"#
                 let body = authorized && !request.hasPrefix("HEAD ") ? catalog : ""
                 let status = authorized ? "200 OK" : "401 Unauthorized"
-                let response = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nWWW-Authenticate: X-App-Token realm=\"Lingrove Debug\"\r\nX-Lingrove-Debug-Auth: X-App-Token\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                let response = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
                 connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
             }
         }
         listener.start(queue: .global())
-        defer { listener.cancel() }
         wait(for: [ready], timeout: 5)
+        return listener
+    }
+    private func selectDebugServer(_ app: XCUIApplication, id: String, success: Bool) {
+        app.buttons["debug-address-select-\(id)"].tap()
+        let result = app.staticTexts["debug-address-result-\(id)"]
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            result.exists && result.label.contains(success ? "连接成功" : "连接失败")
+        }, object: nil)
+        wait(for: [finished], timeout: 15)
+        XCTAssertEqual(app.buttons["debug-address-select-\(id)"].isSelected, success)
+        XCTAssertEqual(app.buttons["debug-mode-off"].isSelected, !success)
+    }
+    func testDebugModeSelectionControlsHostRefreshAndPersists() throws {
+        let listener = try debugTestServer(); defer { listener.cancel() }
         let url = "http://127.0.0.1:\(try XCTUnwrap(listener.port).rawValue)"
         let app = XCUIApplication()
         app.launchArguments += ["-app.language", "zh-Hans", "-AppleLanguages", "(zh-Hans)"]
-        app.launch()
-        defer { app.terminate() }
-        prepareDebugSettings(app)
-        let field = debugFields(app).firstMatch
-        replaceDebugAddress(field, url)
-        addressSelection(app, field).tap()
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        let token = app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-header-value-")).firstMatch
-        let names = app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-header-name-"))
-        let values = app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-header-value-"))
-        let result = addressResult(app, field)
-        XCTAssertTrue(result.waitForExistence(timeout: 10))
-        XCTAssertTrue(result.label.contains("HTTP 401"))
-        XCTAssertFalse(token.exists, "HTTP errors must not open Token settings")
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
-        let tokenSettings = app.buttons["debug-address-headers-\(addressID(field))"]
-        tokenSettings.tap()
-        XCTAssertTrue(token.waitForExistence(timeout: 5))
-        XCTAssertEqual(names.count, 1, "A fresh editor starts with exactly one row")
-        app.buttons["debug-headers-cancel"].tap()
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
-        tokenSettings.tap()
-        XCTAssertTrue(token.waitForExistence(timeout: 5))
-        let headerName = app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-header-name-")).firstMatch
-        headerName.tap(); headerName.typeText("X-App-Token")
-        token.tap(); token.typeText("Bad123")
-        XCTAssertTrue(app.staticTexts["Header 名称"].exists, "Name label remains visible after typing")
-        XCTAssertTrue(app.staticTexts["Header 值"].exists, "Value label remains visible after typing")
-        app.buttons["debug-headers-save"].tap()
-        XCTAssertTrue(token.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.state, .runningForeground, "Saving must keep the host alive")
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        XCTAssertTrue(result.waitForExistence(timeout: 10))
-        XCTAssertTrue(result.label.contains("HTTP 401"))
-        XCTAssertFalse(token.exists, "A saved invalid Token must also use the normal error")
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
-        tokenSettings.tap()
-        XCTAssertTrue(token.waitForExistence(timeout: 5))
-        XCTAssertEqual(names.count, 1, "Reopening must not append an empty row")
-        XCTAssertEqual(headerName.value as? String, "X-App-Token")
-        XCTAssertEqual(token.value as? String, "Bad123", "Saved values are present on the first rendered form")
-        token.tap()
-        token.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Bad123".count))
-        token.typeText("Ui12Ab")
-        app.buttons["debug-headers-save"].tap()
-        XCTAssertTrue(token.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.state, .runningForeground, "Saving must keep the host alive")
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0", "Saving settings must not enable debug mode automatically")
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            app.switches["debug-mode-toggle"].firstMatch.value as? String == "1"
-        }, object: nil)
-        wait(for: [enabled], timeout: 15)
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        tokenSettings.tap()
-        XCTAssertTrue(token.waitForExistence(timeout: 5))
-        XCTAssertEqual(token.value as? String, "Ui12Ab")
-        app.buttons["debug-header-add"].tap()
-        XCTAssertEqual(names.count, 2)
-        names.element(boundBy: 1).tap(); names.element(boundBy: 1).typeText("X-Environment")
-        values.element(boundBy: 1).tap(); values.element(boundBy: 1).typeText("debug")
-        let firstRowID = headerName.identifier.replacingOccurrences(of: "debug-header-name-", with: "")
-        app.buttons["debug-header-delete-\(firstRowID)"].tap()
-        XCTAssertEqual(names.count, 1)
-        app.buttons["debug-headers-save"].tap()
-        XCTAssertTrue(token.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.state, .runningForeground)
-        tokenSettings.tap()
-        XCTAssertTrue(token.waitForExistence(timeout: 5))
-        XCTAssertEqual(names.count, 1)
-        XCTAssertEqual(headerName.value as? String, "X-Environment")
-        XCTAssertEqual(token.value as? String, "debug")
-        app.buttons["debug-headers-cancel"].tap()
+        app.launch(); prepareDebugSettings(app)
+        let first = addDebugServer(app, name: "本机开发", url: url)
+        let second = addDebugServer(app, name: "第二台服务器", url: url + "/second")
+        selectDebugServer(app, id: first, success: true)
+        selectDebugServer(app, id: second, success: true)
+        XCTAssertFalse(app.buttons["debug-address-select-\(first)"].isSelected)
+        app.navigationBars["调试服务器"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["debug-settings-entry"].label.contains("第二台服务器"))
+        app.navigationBars["设置"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["重新加载子应用"].waitForExistence(timeout: 5))
+        app.terminate(); app.launch()
+        app.buttons["应用设置"].tap(); app.buttons["debug-settings-entry"].tap()
+        XCTAssertTrue(app.buttons["debug-address-select-\(second)"].isSelected)
+        app.buttons["debug-address-menu-\(second)"].tap()
+        app.buttons["debug-address-delete-\(second)"].tap()
+        app.alerts.buttons["取消"].tap()
+        XCTAssertTrue(app.buttons["debug-address-select-\(second)"].exists)
+        app.buttons["debug-address-menu-\(second)"].tap()
+        app.buttons["debug-address-delete-\(second)"].tap()
+        app.alerts.buttons["删除"].tap()
+        XCTAssertTrue(app.buttons["debug-address-select-\(second)"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["debug-mode-off"].isSelected)
+        selectDebugServer(app, id: first, success: true)
+        app.buttons["debug-mode-off"].tap()
+        app.navigationBars["调试服务器"].buttons.firstMatch.tap()
+        app.navigationBars["设置"].buttons.firstMatch.tap()
+        XCTAssertFalse(app.buttons["重新加载子应用"].exists)
     }
-
+    func testDebugHeaderEditingUsesSheetAndServerScopedCredentials() throws {
+        let listener = try debugTestServer(token: "Ui12Ab"); defer { listener.cancel() }
+        let url = "http://127.0.0.1:\(try XCTUnwrap(listener.port).rawValue)"
+        let app = XCUIApplication()
+        app.launchArguments += ["-app.language", "zh-Hans", "-AppleLanguages", "(zh-Hans)"]
+        app.launch(); prepareDebugSettings(app)
+        let id = addDebugServer(app, name: "受保护的服务器", url: url)
+        selectDebugServer(app, id: id, success: false)
+        XCTAssertFalse(app.textFields["debug-server-url"].exists, "HTTP errors must not open the editor")
+        openDebugEditor(app, id: id)
+        app.buttons["debug-header-add"].tap()
+        let headerName = app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-header-name-")).firstMatch
+        let token = app.secureTextFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-header-value-")).firstMatch
+        let tokenID = token.identifier
+        replaceDebugText(headerName, "X-App-Token")
+        token.tap(); token.typeText("Ui12Ab\n")
+        XCTAssertTrue(app.staticTexts["Header 名称"].exists)
+        XCTAssertTrue(app.staticTexts["Header 值"].exists)
+        app.buttons["debug-server-save"].tap()
+        XCTAssertTrue(app.textFields["debug-server-url"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["debug-mode-off"].isSelected, "Saving an inactive server does not enable it")
+        selectDebugServer(app, id: id, success: true)
+        openDebugEditor(app, id: id)
+        app.buttons["\(tokenID)-reveal"].tap()
+        XCTAssertEqual(app.textFields[tokenID].value as? String, "Ui12Ab")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "Reveal must not focus the input")
+        app.staticTexts["Header 值"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "Tapping a field label focuses its input")
+        app.textFields[tokenID].typeText("\n")
+        app.buttons["debug-header-add"].tap()
+        let names = app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-header-name-"))
+        replaceDebugText(names.element(boundBy: 1), "X-Environment")
+        let values = app.secureTextFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-header-value-"))
+        values.firstMatch.tap(); values.firstMatch.typeText("debug\n")
+        app.buttons["debug-server-save"].tap()
+        XCTAssertTrue(app.textFields["debug-server-url"].waitForNonExistence(timeout: 5))
+        let other = addDebugServer(app, name: "独立配置", url: url + "/other")
+        openDebugEditor(app, id: other)
+        XCTAssertEqual(app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-header-name-")).count, 0)
+        app.buttons["debug-server-cancel"].tap()
+        openDebugEditor(app, id: id)
+        let deletes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "debug-header-delete-"))
+        while deletes.firstMatch.exists { deletes.firstMatch.tap() }
+        app.buttons["debug-server-save"].tap()
+        let failed = app.staticTexts["debug-address-result-\(id)"]
+        let rechecked = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            failed.exists && failed.label.contains("HTTP 401") && app.buttons["debug-mode-off"].isSelected
+        }, object: nil)
+        wait(for: [rechecked], timeout: 15)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
     func testDebugConnectionFormLightMode() { checkDebugConnectionForm(appearance: "light") }
     func testDebugConnectionFormDarkMode() { checkDebugConnectionForm(appearance: "dark") }
     private func checkDebugConnectionForm(appearance: String) {
         let app = XCUIApplication()
         app.launchArguments += ["-app.appearance", appearance, "-app.language", "zh-Hans", "-AppleLanguages", "(zh-Hans)"]
-        app.launch()
-        prepareDebugSettings(app)
-        let field = debugFields(app).firstMatch
-        XCTAssertTrue((field.placeholderValue ?? "").isEmpty)
-        XCTAssertFalse(app.switches["debug-mode-toggle"].firstMatch.isEnabled)
-        addressSelection(app, field).tap()
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        let result = addressResult(app, field)
-        XCTAssertTrue(result.waitForExistence(timeout: 10))
-        XCTAssertTrue(result.label.contains("请先填写"))
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
-        XCTAssertTrue(field.isHittable, "An empty address must remain editable")
-        replaceDebugAddress(field, "http://127.0.0.1:1")
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        XCTAssertTrue(result.waitForExistence(timeout: 15))
-        XCTAssertTrue(result.label.contains("连接失败"))
-        XCTAssertTrue(addressSelection(app, field).isSelected)
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
-        XCTAssertTrue(field.exists)
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Debug-address-failure-\(appearance)"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
-        app.buttons["debug-settings-disclosure"].tap()
-        XCTAssertEqual(debugFields(app).count, 0)
-        for id in ["alphi", "lexis", "verso", "sentra"] {
-            XCTAssertTrue(app.buttons["module-developer-details-\(id)"].exists)
-        }
-        app.navigationBars["设置"].buttons.firstMatch.tap()
-        app.terminate(); app.launch()
-        for name in ["Alphi", "Lexis", "Verso", "Sentra"] {
-            waitForEnabled(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch)
-        }
+        app.launch(); prepareDebugSettings(app)
+        app.buttons["debug-add-address"].tap()
+        app.buttons["debug-server-save"].tap()
+        XCTAssertTrue(app.alerts["无法保存服务器"].waitForExistence(timeout: 3))
+        app.alerts.buttons["好"].tap()
+        app.staticTexts["名称"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+        app.textFields["debug-server-name"].typeText("失败服务器\n")
+        replaceDebugText(app.textFields["debug-server-url"], "not-a-url")
+        app.buttons["debug-server-save"].tap()
+        XCTAssertTrue(app.alerts["无法保存服务器"].waitForExistence(timeout: 3))
+        app.alerts.buttons["好"].tap()
+        replaceDebugText(app.textFields["debug-server-url"], "http://127.0.0.1:1")
+        app.buttons["debug-server-save"].tap()
+        let selection = debugSelections(app).firstMatch
+        XCTAssertTrue(selection.waitForExistence(timeout: 5))
+        selectDebugServer(app, id: debugID(selection), success: false)
+        XCTAssertTrue(app.buttons["debug-mode-off"].isSelected)
+        XCTAssertFalse(app.textFields["debug-server-url"].exists)
     }
+
     func testKeyboardReturnKeyIsDoneWithoutExtraConfirmationBar() throws {
         let app = XCUIApplication(); app.launch()
         let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Sentra")).firstMatch
@@ -579,40 +505,33 @@ final class LingroveUITests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 20))
         XCTAssertEqual(input.value as? String, "Keep this unsent draft")
     }
-    func testDebugSettingsAutoSaveAndReturn() throws {
+    func testDebugSettingsAutoSaveAndCancelDrafts() throws {
         let app = XCUIApplication()
         app.launchArguments += ["-app.language", "zh-Hans", "-AppleLanguages", "(zh-Hans)"]
-        app.launch()
-        prepareDebugSettings(app)
-        let field = debugFields(app).firstMatch
-        let id = addressID(field)
-        replaceDebugAddress(field, "not-a-url")
-        addressSelection(app, field).tap()
-        tapSwitch(app.switches["debug-mode-toggle"].firstMatch)
-        XCTAssertTrue(addressResult(app, field).waitForExistence(timeout: 5))
-        XCTAssertEqual(app.switches["debug-mode-toggle"].firstMatch.value as? String, "0")
+        app.launch(); prepareDebugSettings(app)
         app.buttons["debug-add-address"].tap()
-        XCTAssertEqual(debugFields(app).count, 2)
-        swipeFromLeftEdge(app)
-        XCTAssertTrue(app.navigationBars["设置"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["应用设置"].waitForExistence(timeout: 5))
+        replaceDebugText(app.textFields["debug-server-name"], "取消的草稿")
+        app.buttons["debug-server-cancel"].tap()
+        XCTAssertEqual(debugSelections(app).count, 0)
+        let id = addDebugServer(app, name: "持久化服务器", url: "http://127.0.0.1:1")
+        openDebugEditor(app, id: id)
+        replaceDebugText(app.textFields["debug-server-name"], "未保存的改名")
+        app.buttons["debug-server-cancel"].tap()
+        XCTAssertTrue(app.buttons["debug-address-select-\(id)"].label.contains("持久化服务器"))
+        app.navigationBars["调试服务器"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["debug-settings-entry"].exists)
+        XCTAssertFalse(app.buttons["debug-mode-off"].exists)
+        app.navigationBars["设置"].buttons.firstMatch.tap()
         app.terminate(); app.launch()
-        app.buttons["应用设置"].tap()
-        XCTAssertEqual(debugFields(app).count, 0, "Debug settings start collapsed")
-        app.buttons["debug-settings-disclosure"].tap()
-        let restored = app.textFields["debug-address-\(id)"]
-        XCTAssertEqual(restored.value as? String, "not-a-url")
-        XCTAssertTrue(addressSelection(app, restored).isSelected)
-        XCTAssertEqual(debugFields(app).count, 1, "Blank rows must not persist")
-        app.buttons["debug-address-delete-\(id)"].tap()
-        app.buttons["debug-add-address"].tap()
-        XCTAssertTrue(debugFields(app).firstMatch.isHittable)
-        app.navigationBars["设置"].buttons.firstMatch.tap()
-        app.buttons["应用设置"].tap()
-        app.buttons["debug-settings-disclosure"].tap()
-        XCTAssertEqual(debugFields(app).count, 0, "An empty configuration must not persist")
-        XCTAssertFalse(app.switches["debug-mode-toggle"].firstMatch.isEnabled)
-        app.navigationBars["设置"].buttons.firstMatch.tap()
+        app.buttons["应用设置"].tap(); app.buttons["debug-settings-entry"].tap()
+        XCTAssertTrue(app.buttons["debug-address-select-\(id)"].exists)
+        XCTAssertTrue(app.buttons["debug-mode-off"].isSelected)
+        openDebugEditor(app, id: id)
+        let delete = app.buttons["debug-server-delete"]
+        if !delete.isHittable { app.swipeUp() }
+        delete.tap(); app.alerts.buttons["删除"].tap()
+        XCTAssertTrue(app.textFields["debug-server-name"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(debugSelections(app).count, 0)
     }
 
     func testChildPageDoesNotZoomWithPinch() throws {

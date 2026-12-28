@@ -43,6 +43,12 @@ final class MockProtocol: URLProtocol, @unchecked Sendable {
         debugSettings.activeID = "two"
         debugSettings.save(defaults: debugSettingsDefaults)
         check(DebugServerSettings.load(defaults: debugSettingsDefaults) == debugSettings && debugSettings.activeAddress == "http://localhost:9000", "multiple debug addresses persist with one active selection")
+        debugSettings.addresses[1].name = "本机开发"
+        debugSettings.save(defaults: debugSettingsDefaults)
+        check(DebugServerSettings.load(defaults: debugSettingsDefaults).activeServer?.displayName == "本机开发", "server names persist with the active address")
+        check(DebugServerAddress(url: "http://localhost:8000").displayName == "localhost", "unnamed server displays its host without discarding the saved address")
+        debugSettings.addresses[1].name = "   "
+        check(debugSettings.activeServer?.displayName == "localhost", "a blank optional server name displays its host")
         debugSettings.updateAddress(id: "two", url: "http://localhost:9001")
         check(debugSettings.activeAddress == "http://localhost:9001" && debugSettings.addresses.count == 2, "editing a debug address preserves the radio selection")
         debugSettings.activeID = "one"

@@ -1,5 +1,17 @@
 /* Child-app UI contract: docs/child-app-ui.md. Import after application styles.
    Apps provide --accent, --muted, --soft, --line, --control-bg, --nav-bg and --toolbar-bg. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lingrove-dark-canvas: #181719;
+    --lingrove-dark-surface: #232125;
+    --lingrove-dark-soft: #2D2A30;
+    --lingrove-dark-line: #403B42;
+    --lingrove-dark-text: #EEEAF0;
+    --lingrove-dark-muted: #B4ADB8;
+    --lingrove-dark-nav: #181719F5;
+  }
+}
+
 .lingrove-bottom-tabs {
   position: fixed;
   bottom: 0;

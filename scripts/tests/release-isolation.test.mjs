@@ -57,7 +57,6 @@ test('Release compilation excludes debug implementations while Debug retains the
   for (const marker of [
     'DebugServer',
     'DebugAddressRow',
-    'GitHubBuildStatus',
     'ModuleDeveloperDetailsView',
     'snapshotCatalogURL',
     'resourceModePreferenceKey',
@@ -65,7 +64,9 @@ test('Release compilation excludes debug implementations while Debug retains the
     'modules.reloadHistory',
     'module-refresh',
     'isInspectable',
-    'debugHeaders',
+    'DebugServerListView',
+    'DebugServerEditor',
+    'DebugEditorTextRow',
     'DebugServerHeader',
     'debugResourceBase',
     'debugResourceTasks',

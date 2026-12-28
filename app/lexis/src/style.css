@@ -412,21 +412,21 @@ footer {
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --ink: #EEE5F7;
+    --ink: var(--lingrove-dark-text);
     --accent-ink: #302040;
     --error: #f3b29d;
     --mark: #C6A5ED;
     --focus: #C6A5ED;
-    --nav-bg: #201A29F5;
-    --overlay: #0E0718B3;
+    --nav-bg: var(--lingrove-dark-nav);
+    --overlay: #000000B3;
     --sheet-shadow: #00000055;
     background: var(--canvas);
-    --canvas: #201A29;
-    --paper: #2E253A;
-    --border: #574466;
-    --muted: #BEAECE;
+    --canvas: var(--lingrove-dark-canvas);
+    --paper: var(--lingrove-dark-surface);
+    --border: var(--lingrove-dark-line);
+    --muted: var(--lingrove-dark-muted);
     --accent: #C6A5ED;
-    --soft: #453354;
+    --soft: var(--lingrove-dark-soft);
   }
   .primary {
     color: var(--accent-ink);

@@ -143,9 +143,9 @@ async function main() {
   }
   const queue = createBuildQueue(
     async () => {
-      log('开始执行 npm run build -- --no-zip…');
+      log('开始执行 npm run build（同时提供 HTML 与 ZIP 调试入口）…');
       await new Promise((resolve, reject) => {
-        const child = start(npm[0], [...npm.slice(1), 'run', 'build', '--', '--no-zip']);
+        const child = start(npm[0], [...npm.slice(1), 'run', 'build']);
         child.once('error', reject);
         child.once('close', (code, signal) =>
           code === 0

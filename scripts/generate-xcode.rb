@@ -18,7 +18,9 @@ embed = target.new_shell_script_build_phase('Build and Embed Child Apps')
 embed.shell_script = '"/bin/sh" "$SRCROOT/../scripts/embed-ios-modules.sh"'
 embed.always_out_of_date = '1'
 embed.output_paths = ['$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuiltinModules', '$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/HostConfig.json', '$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuiltinModuleHashes.json']
+build_number_config = project.main_group.new_file('Configuration/BuildNumber.xcconfig')
 target.build_configurations.each do |config|
+  config.base_configuration_reference = build_number_config
   config.build_settings.merge!({
     'PRODUCT_BUNDLE_IDENTIFIER' => 'me.stackli.lingrove', 'SWIFT_VERSION' => '5.0',
     'ASSETCATALOG_COMPILER_APPICON_NAME' => 'AppIcon',
@@ -29,7 +31,7 @@ target.build_configurations.each do |config|
     'INFOPLIST_KEY_UIApplicationSceneManifest_Generation' => 'YES',
     'INFOPLIST_KEY_UISupportedInterfaceOrientations' => 'UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight',
     'INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad' => 'UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight',
-    'TARGETED_DEVICE_FAMILY' => '1,2', 'MARKETING_VERSION' => '1.3.0', 'CURRENT_PROJECT_VERSION' => '1',
+    'TARGETED_DEVICE_FAMILY' => '1,2', 'MARKETING_VERSION' => '1.3.0',
     'CODE_SIGN_STYLE' => 'Automatic', 'ENABLE_USER_SCRIPT_SANDBOXING' => 'NO'
   })
 end

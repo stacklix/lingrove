@@ -1387,17 +1387,17 @@ input {
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #F6E8DC;
-    --canvas: #241B16;
-    --paper: #32271F;
+    --text: var(--lingrove-dark-text);
+    --canvas: var(--lingrove-dark-canvas);
+    --paper: var(--lingrove-dark-surface);
     --accent: #F0B283;
     --accent-hover: #F7CAA6;
     --on-accent: #352113;
-    --muted: #C8B09B;
-    --line: #604936;
-    --soft: #4C3424;
+    --muted: var(--lingrove-dark-muted);
+    --line: var(--lingrove-dark-line);
+    --soft: var(--lingrove-dark-soft);
     --focus: #F0B283;
-    --nav-bg: #241B16F5;
+    --nav-bg: var(--lingrove-dark-nav);
     --danger: #f0b39c;
     --warning-bg: #383326;
     --warning-line: #6e6141;
@@ -1405,7 +1405,7 @@ input {
     --success-line: #89ac74;
     --error-bg: #442e28;
     --error-line: #b98068;
-    --overlay: #090503BB;
+    --overlay: #000000BB;
     --shadow: #00000040;
     --ink-filter: brightness(1.9) saturate(0.65);
   }

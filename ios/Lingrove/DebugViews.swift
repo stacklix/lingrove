@@ -1,244 +1,346 @@
 import SwiftUI
-import Security
 
 #if DEBUG
+private struct DebugServerChoiceLabel: View {
+    let title: String
+    let subtitle: String
+    let selected: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 23))
+                .foregroundStyle(selected ? Color(uiColor: LingroveTheme.accent) : Color(uiColor: .separator))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(verbatim: title)
+                    .foregroundStyle(selected ? Color(uiColor: LingroveTheme.accent) : Color.primary)
+                Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
 struct DebugAddressRow: View {
-    let serverID: String
-    @Binding var address: String
+    let server: DebugServerAddress
     let selected: Bool
     let testing: Bool
     let message: String?
     let failed: Bool
-    let onHeaders: () -> Void
+    let onEdit: () -> Void
     let onSelect: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 0) {
                 Button(action: onSelect) {
-                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                        .font(.system(size: 22))
-                        .frame(width: 44, height: 44)
+                    DebugServerChoiceLabel(title: server.displayName, subtitle: server.url, selected: selected)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+                .accessibilityIdentifier("debug-address-select-\(server.id)")
+                Menu {
+                    Button("修改", systemImage: "square.and.pencil", action: onEdit)
+                        .accessibilityIdentifier("debug-address-edit-\(server.id)")
+                    Button("删除", systemImage: "trash", role: .destructive, action: onDelete)
+                        .accessibilityIdentifier("debug-address-delete-\(server.id)")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 60)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("选择此地址")
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
-                .accessibilityIdentifier("debug-address-select-\(serverID)")
-                TextField("", text: $address)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    .submitLabel(.done)
-                    .accessibilityLabel("调试服务器地址")
-                    .accessibilityIdentifier("debug-address-\(serverID)")
-                Button(role: .destructive, action: onDelete) { Image(systemName: "trash") }
-                    .buttonStyle(.borderless)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityLabel("删除调试地址")
-                    .accessibilityIdentifier("debug-address-delete-\(serverID)")
+                .accessibilityLabel("服务器操作")
+                .accessibilityIdentifier("debug-address-menu-\(server.id)")
             }
-            Button(action: onHeaders) {
-                Label("自定义 Header", systemImage: "list.bullet.rectangle")
-                    .font(.footnote)
-            }
-            .buttonStyle(.borderless)
-            .disabled(testing)
-            .accessibilityIdentifier("debug-address-headers-\(serverID)")
             if testing {
                 HStack(spacing: 6) { ProgressView(); Text("正在测试…") }
-                    .font(.footnote)
+                    .font(.footnote).padding(.leading, 37)
             } else if let message {
-                Text(message).foregroundStyle(failed ? Color.red : Color.secondary)
-                    .font(.footnote)
-                    .accessibilityIdentifier("debug-address-result-\(serverID)")
+                Text(AppLanguage.text(message))
+                    .foregroundStyle(failed ? Color.red : Color.secondary)
+                    .font(.footnote).padding(.leading, 37)
+                    .accessibilityIdentifier("debug-address-result-\(server.id)")
             }
         }
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-        .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 37 }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("删除", role: .destructive, action: onDelete)
+            Button("修改", action: onEdit).tint(.blue)
+        }
     }
 }
 
-// A fresh presentation owns its initial data and draft for its whole lifetime.
-struct DebugHeadersEditorSession: Identifiable {
-    let id = UUID().uuidString
-    let serverID: String
-    let address: String
-    let headers: [DebugServerHeader]
-}
-
-struct DebugHeadersEditor: View {
-    let session: DebugHeadersEditorSession
-    let onSave: ([DebugServerHeader]) throws -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var headers: [DebugServerHeader]
+struct DebugServerListView: View {
+    let settings: DebugServerSettings
+    let enabled: Bool
+    let testingID: String?
+    let messages: [String: String]
+    let failedIDs: Set<String>
+    let onSelect: (String) -> Void
+    let onDisable: () -> Void
+    let onEdit: (String) -> Void
+    let onAdd: () -> Void
+    let onDelete: (String) throws -> Void
+    @State private var deleting: DebugServerAddress?
     @State private var error: String?
 
-    init(session: DebugHeadersEditorSession, onSave: @escaping ([DebugServerHeader]) throws -> Void) {
+    var body: some View {
+        List {
+            Section {
+                Button(action: onDisable) {
+                    DebugServerChoiceLabel(title: AppLanguage.text("关闭调试"),
+                                           subtitle: AppLanguage.text("使用宿主内置子应用"), selected: !enabled)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(!enabled ? [.isSelected] : [])
+                .accessibilityIdentifier("debug-mode-off")
+                ForEach(settings.addresses) { server in
+                    DebugAddressRow(server: server, selected: enabled && settings.activeID == server.id,
+                                    testing: testingID == server.id, message: messages[server.id],
+                                    failed: failedIDs.contains(server.id), onEdit: { onEdit(server.id) },
+                                    onSelect: { onSelect(server.id) }, onDelete: { deleting = server })
+                }
+            } header: {
+                Text("调试模式")
+            } footer: {
+                VStack(alignment: .leading, spacing: 22) {
+                    Text("选择服务器后，子应用将从该地址加载。可通过右侧的更多按钮修改或删除服务器。")
+                    Label {
+                        if enabled, let server = settings.activeServer {
+                            Text("当前使用「\(server.displayName)」")
+                        } else {
+                            Text("调试已关闭，使用内置子应用")
+                        }
+                    } icon: {
+                        Circle().frame(width: 6, height: 6)
+                    }
+                    .foregroundStyle(Color(uiColor: LingroveTheme.accent))
+                    .accessibilityIdentifier("debug-server-current")
+                }.padding(.top, 6)
+            }
+            .hostSettingsRowBackground()
+        }
+        .listStyle(.insetGrouped)
+        .hostSettingsBackground()
+        .navigationTitle("调试服务器")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("添加服务器", systemImage: "plus", action: onAdd)
+                    .tint(.blue)
+                    .accessibilityIdentifier("debug-add-address")
+            }
+        }
+        .alert("删除服务器？", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), presenting: deleting) { server in
+            Button("取消", role: .cancel) { deleting = nil }
+            Button("删除", role: .destructive) {
+                do { try onDelete(server.id) } catch { self.error = error.localizedDescription }
+                deleting = nil
+            }
+        } message: { server in
+            if enabled && settings.activeID == server.id {
+                Text("将删除「\(server.displayName)」。它是当前服务器，删除后将关闭调试。")
+            } else {
+                Text("将删除「\(server.displayName)」。此操作无法撤销。")
+            }
+        }
+        .alert("无法删除服务器", isPresented: Binding(
+            get: { error != nil }, set: { if !$0 { error = nil } }
+        )) { Button("好", role: .cancel) { error = nil } } message: {
+            Text(AppLanguage.text(error ?? ""))
+        }
+    }
+}
+
+// Each presentation owns its initial values and draft until it is saved or dismissed.
+struct DebugServerEditorSession: Identifiable {
+    let id = UUID().uuidString
+    let serverID: String
+    let name: String
+    let address: String
+    let headers: [DebugServerHeader]
+    var isNew = false
+}
+
+/// A row's label and empty area focus its field. Native field gestures remain
+/// intact; the independent reveal button is outside the row's tap target.
+private struct DebugEditorTextRow: View {
+    let title: String
+    let placeholder: String
+    @Binding var text: String
+    let identifier: String
+    var secure = false
+    var keyboard: UIKeyboardType = .default
+    @State private var revealed = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(LocalizedStringKey(title)).font(.footnote).foregroundStyle(.secondary)
+                Group {
+                    if secure && !revealed {
+                        SecureField(LocalizedStringKey(placeholder), text: $text)
+                    } else {
+                        TextField(LocalizedStringKey(placeholder), text: $text)
+                    }
+                }
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .keyboardType(keyboard).submitLabel(.done)
+                .focused($focused)
+                .accessibilityLabel(LocalizedStringKey(title))
+                .accessibilityIdentifier(identifier)
+            }
+            .padding(.vertical, 12)
+            .padding(.leading, 18)
+            .padding(.trailing, secure ? 0 : 18)
+            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
+            if secure {
+                Button { revealed.toggle() } label: {
+                    Image(systemName: revealed ? "eye.slash" : "eye")
+                        .font(.system(size: 18))
+                }
+                    .foregroundStyle(.blue)
+                    .frame(width: 62, height: 76)
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(revealed ? Text("隐藏") : Text("显示"))
+                    .accessibilityIdentifier("\(identifier)-reveal")
+            }
+        }
+        .listRowInsets(EdgeInsets())
+    }
+}
+
+struct DebugServerEditor: View {
+    let session: DebugServerEditorSession
+    let onSave: (String, String, [DebugServerHeader]) throws -> Void
+    let onDelete: () throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var address: String
+    @State private var headers: [DebugServerHeader]
+    @State private var error: String?
+    @State private var confirmingDelete = false
+
+    init(session: DebugServerEditorSession,
+         onSave: @escaping (String, String, [DebugServerHeader]) throws -> Void,
+         onDelete: @escaping () throws -> Void) {
         self.session = session
         self.onSave = onSave
-        _headers = State(initialValue: session.headers.isEmpty ? [DebugServerHeader()] : session.headers)
+        self.onDelete = onDelete
+        _name = State(initialValue: session.name)
+        _address = State(initialValue: session.address)
+        _headers = State(initialValue: session.headers)
     }
 
-    // Resolve by identity on every access; removed rows never retain array indices.
+    // Resolve by identity on every access; deleted rows never retain array indices.
     private func field(_ id: String, _ keyPath: WritableKeyPath<DebugServerHeader, String>) -> Binding<String> {
-        Binding(get: {
-            headers.first { $0.id == id }?[keyPath: keyPath] ?? ""
-        }, set: { value in
+        Binding(get: { headers.first { $0.id == id }?[keyPath: keyPath] ?? "" }, set: { value in
             guard let index = headers.firstIndex(where: { $0.id == id }) else { return }
             headers[index][keyPath: keyPath] = value
         })
     }
 
+    private var headerSectionTitle: some View {
+        HStack { Text("HTTP Headers"); Spacer(); Text("\(headers.count) 条") }
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                ForEach(headers) { header in
-                    Section {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Header 名称").font(.footnote).foregroundStyle(.secondary)
-                            TextField("", text: field(header.id, \.name))
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                .keyboardType(.asciiCapable)
-                                .accessibilityLabel("Header 名称")
-                                .accessibilityIdentifier("debug-header-name-\(header.id)")
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Header 值").font(.footnote).foregroundStyle(.secondary)
-                            TextField("", text: field(header.id, \.value))
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                .keyboardType(.asciiCapable)
-                                .accessibilityLabel("Header 值")
-                                .accessibilityIdentifier("debug-header-value-\(header.id)")
-                        }
-                        Button("删除 Header", role: .destructive) {
-                            headers.removeAll { $0.id == header.id }
-                        }
-                        .accessibilityIdentifier("debug-header-delete-\(header.id)")
-                    }
-                    .hostSettingsRowBackground()
-                }
+        Form {
+            Section {
+                DebugEditorTextRow(title: "名称", placeholder: "例如：本机开发", text: $name, identifier: "debug-server-name")
+                DebugEditorTextRow(title: "服务器地址", placeholder: "http://<host>:<port>", text: $address,
+                                   identifier: "debug-server-url", keyboard: .URL)
+            } footer: {
+                Text("填写完整地址，包含 http:// 或 https:// 和端口。")
+            }
+            .hostSettingsRowBackground()
+            if headers.isEmpty {
                 Section {
-                    Button("添加 Header", systemImage: "plus") { headers.append(DebugServerHeader()) }
-                        .accessibilityIdentifier("debug-header-add")
-                } footer: {
-                    Text(session.address + "\n" + AppLanguage.text("Header 按调试地址保存在本机 Keychain，仅发送至该地址的调试资源。删除所有条目可清空配置。"))
+                    Text("未配置请求头").font(.footnote).foregroundStyle(.secondary)
+                } header: {
+                    headerSectionTitle
                 }
                 .hostSettingsRowBackground()
-                if let error {
-                    Section { Text(error).foregroundStyle(.red) }
-                        .hostSettingsRowBackground()
-                }
             }
-            .hostSettingsBackground()
-            .navigationTitle("自定义 Header")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消", role: .cancel) { dismiss() }
-                        .accessibilityIdentifier("debug-headers-cancel")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        do {
-                            try onSave(headers)
-                            dismiss()
-                        } catch { self.error = error.localizedDescription }
-                    }
-                    .accessibilityIdentifier("debug-headers-save")
-                }
-            }
-        }
-    }
-}
-
-struct HostAppUpdateSection: View {
-    @State private var release: HostAppRelease?
-    @State private var checking = false
-    @State private var failed = false
-    @State private var updateCheckID = 0
-
-    private var currentVersion: String {
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        return "\(HostConfiguration.currentVersion) (\(build))"
-    }
-
-    var body: some View {
-        Section {
-            HStack(spacing: 16) {
-                LabeledContent("当前版本", value: currentVersion)
-                Button("检测更新") { updateCheckID += 1 }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.blue)
-                    .fixedSize()
-                    .disabled(checking)
-                    .accessibilityIdentifier("host-app-check-update")
-            }
-            if let release, release.isNewer(than: HostConfiguration.currentVersion,
-                                           build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") {
-                Button {
-                    guard let url = release.installURL else { return }
-                    UIApplication.shared.open(url, options: [:]) { opened in
-                        Task { @MainActor in failed = !opened }
-                    }
-                } label: {
-                    HStack {
-                        Image(systemName: "arrow.down.circle.fill")
-                            .foregroundStyle(.green)
-                            .accessibilityHidden(true)
-                        Text("安装最新版")
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 4) {
-                            Text("\(release.version) (\(release.build))")
-                            Text(release.builtAt.formatted(date: .numeric, time: .shortened))
+            ForEach(headers) { header in
+                Section {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("Header \((headers.firstIndex { $0.id == header.id } ?? 0) + 1)")
                                 .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        .multilineTextAlignment(.trailing)
+                            Spacer()
+                            Button(role: .destructive) { headers.removeAll { $0.id == header.id } } label: {
+                                Image(systemName: "trash").font(.system(size: 18))
+                            }
+                                .frame(minWidth: 44, minHeight: 44)
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("删除 Header")
+                                .accessibilityIdentifier("debug-header-delete-\(header.id)")
+                        }.padding(.horizontal, 18)
+                        Divider()
+                        DebugEditorTextRow(title: "Header 名称", placeholder: "例如：Authorization", text: field(header.id, \.name),
+                                           identifier: "debug-header-name-\(header.id)", keyboard: .asciiCapable)
+                        Divider()
+                        DebugEditorTextRow(title: "Header 值", placeholder: "填写 Header 值", text: field(header.id, \.value),
+                                           identifier: "debug-header-value-\(header.id)", secure: true, keyboard: .asciiCapable)
                     }
+                    .listRowInsets(EdgeInsets())
+                } header: {
+                    if header.id == headers.first?.id { headerSectionTitle }
                 }
-                .accessibilityIdentifier("host-app-install-update")
+                .hostSettingsRowBackground()
             }
-            if checking {
-                ProgressView().frame(maxWidth: .infinity)
-            } else if !failed, let release,
-                      !release.isNewer(than: HostConfiguration.currentVersion,
-                                       build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") {
-                Text("已是最新版本").font(.footnote).foregroundStyle(.secondary)
+            Section {
+                Button("添加 Header", systemImage: "plus") { headers.append(DebugServerHeader()) }
+                    .foregroundStyle(.blue).accessibilityIdentifier("debug-header-add")
+            } footer: {
+                Text("Header 按调试地址保存在本机 Keychain，仅发送至该地址的调试资源。删除所有条目可清空配置。")
             }
-            Link("查看下载页面", destination: URL(string: "https://lingrove.stackli.me/ios/")!)
-            if failed {
-                Text("无法获取或打开安装包，请稍后重试，或通过安装页面更新。")
-                    .font(.footnote).foregroundStyle(.red)
+            .hostSettingsRowBackground()
+            if !session.isNew {
+                Section {
+                    Button("删除服务器", role: .destructive) { confirmingDelete = true }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .accessibilityIdentifier("debug-server-delete")
+                }.hostSettingsRowBackground()
             }
-        } header: {
-            Text("更新 App")
-        } footer: {
-            Text("更新 Lingrove 宿主 App。安装需系统确认，且设备必须已登记；安装期间请返回主屏幕等待完成。")
         }
-        .hostSettingsRowBackground()
-        .task(id: updateCheckID) { await checkForUpdate() }
-    }
-
-    @MainActor private func checkForUpdate() async {
-        checking = true
-        failed = false
-        release = nil
-        defer { checking = false }
-        do {
-            var request = URLRequest(url: URL(string: "https://lingrove.stackli.me/ios/latest.json")!,
-                                     cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            try Task.checkCancellation()
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { failed = true; return }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let latest = try decoder.decode(HostAppRelease.self, from: data)
-            guard latest.installURL != nil else { failed = true; return }
-            release = latest
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled else { return }
-            failed = true
+        .listSectionSpacing(18)
+        .hostSettingsBackground()
+        .navigationTitle(session.isNew ? "添加服务器" : "修改服务器")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { dismiss() }.tint(.blue).accessibilityIdentifier("debug-server-cancel")
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    do { try onSave(name, address, headers); dismiss() }
+                    catch { self.error = error.localizedDescription }
+                }.tint(.blue).accessibilityIdentifier("debug-server-save")
+            }
+        }
+        .alert("删除服务器？", isPresented: $confirmingDelete) {
+            Button("取消", role: .cancel) { }
+            Button("删除", role: .destructive) {
+                do { try onDelete(); dismiss() } catch { self.error = error.localizedDescription }
+            }
+        } message: {
+            Text("删除后将移除该服务器及其 Header。若它是当前服务器，将关闭调试。")
+        }
+        .alert("无法保存服务器", isPresented: Binding(
+            get: { error != nil }, set: { if !$0 { error = nil } }
+        )) { Button("好", role: .cancel) { error = nil } } message: {
+            Text(AppLanguage.text(error ?? ""))
         }
     }
 }
@@ -443,306 +545,4 @@ struct ModuleDeveloperDetailsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 }
-private struct BuildStatusError: LocalizedError {
-    let message: String
-    var errorDescription: String? { message }
-}
-
-private enum GitHubBuildTokenStore {
-    private static var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "me.stackli.lingrove.github-build",
-         kSecAttrAccount as String: "token"]
-    }
-
-    static func load() throws -> String {
-        var request = query
-        request[kSecReturnData as String] = true
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(request as CFDictionary, &result)
-        if status == errSecItemNotFound { return "" }
-        guard status == errSecSuccess, let data = result as? Data,
-              let token = String(data: data, encoding: .utf8) else {
-            throw BuildStatusError(message: "无法读取 GitHub Token，请解锁设备后重试（\(status)）。")
-        }
-        return token
-    }
-
-    static func save(_ token: String) throws {
-        if token.isEmpty {
-            let status = SecItemDelete(query as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else {
-                throw BuildStatusError(message: "无法删除 GitHub Token（\(status)）。")
-            }
-            return
-        }
-        let attributes: [String: Any] = [kSecValueData as String: Data(token.utf8),
-                                        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            status = SecItemAdd(query.merging(attributes) { _, value in value } as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else {
-            throw BuildStatusError(message: "无法保存 GitHub Token（\(status)）。")
-        }
-    }
-}
-
-struct GitHubBuildStatusClient {
-    var session: URLSession = .shared
-    let workflow: String
-    let token: String
-
-    struct Run: Decodable {
-        let id: Int
-        let runNumber: Int
-        let runAttempt: Int
-        let status: String
-        let conclusion: String?
-        let updatedAt: Date
-
-        var refreshInterval: Int {
-            status == "completed" || conclusion != nil ? 30 : 5
-        }
-    }
-    struct Job: Decodable, Identifiable {
-        struct Step: Decodable {
-            let name: String
-            let status: String
-        }
-        let id: Int
-        let name: String
-        let status: String
-        let conclusion: String?
-        let steps: [Step]?
-
-        var activeStep: String? {
-            steps?.first { $0.status == "in_progress" }?.name
-        }
-    }
-    struct Snapshot {
-        let run: Run
-        let jobs: [Job]
-    }
-
-    private func get<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
-        try Task.checkCancellation()
-        let url = URL(string: "https://api.github.com/repos/stacklix/lingrove/" + path)!
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        request.setValue("Lingrove-iOS", forHTTPHeaderField: "User-Agent")
-        if !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        let (data, response) = try await session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else {
-            switch status {
-            case 401:
-                throw BuildStatusError(message: "GitHub Token 无效或已过期，请重新配置并保存。")
-            case 403, 404:
-                throw BuildStatusError(message: "无法读取构建状态（HTTP \(status)）。请检查 Token 是否可访问 stacklix/lingrove 并具有 Actions 读取权限；也可能遇到 API 限流。")
-            case 429:
-                throw BuildStatusError(message: "GitHub 请求频率受限，请稍后刷新。")
-            default:
-                throw BuildStatusError(message: "读取构建状态失败（HTTP \(status)），请稍后刷新。")
-            }
-        }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(type, from: data)
-    }
-
-    func latest() async throws -> Snapshot? {
-        struct Runs: Decodable { let workflowRuns: [Run] }
-        struct Jobs: Decodable { let jobs: [Job] }
-        let result = try await get("actions/workflows/\(workflow)/runs?branch=master&per_page=1", as: Runs.self)
-        guard let run = result.workflowRuns.first else { return nil }
-        // Pin jobs to this attempt so a rerun never mixes old and new steps.
-        let jobs = try await get("actions/runs/\(run.id)/attempts/\(run.runAttempt)/jobs?per_page=100", as: Jobs.self)
-        return Snapshot(run: run, jobs: jobs.jobs)
-    }
-
-    static func statusText(_ status: String, conclusion: String?) -> String {
-        if let conclusion {
-            switch conclusion {
-            case "success": return "已完成"
-            case "failure": return "失败"
-            case "cancelled": return "已取消"
-            case "skipped": return "已跳过"
-            case "timed_out": return "超时"
-            case "action_required": return "需要操作"
-            case "neutral": return "已结束"
-            default: return conclusion
-            }
-        }
-        switch status {
-        case "queued": return "排队中"
-        case "in_progress": return "执行中"
-        case "waiting", "pending", "requested": return "等待中"
-        case "completed": return "已结束"
-        default: return status
-        }
-    }
-}
-
-struct GitHubBuildStatusSection: View {
-    let isPresented: Bool
-    @State private var workflow = "ios-adhoc.yml"
-    @State private var draftToken = ""
-    @State private var savedToken = ""
-    @State private var tokenRevision = 0
-    @State private var tokenError: String?
-    @State private var tokenLoaded = false
-
-    var body: some View {
-        Section {
-            HStack(spacing: 16) {
-                SecureField("GitHub Token", text: $draftToken)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("github-build-token")
-                    .task {
-                        defer { tokenLoaded = true }
-                        do {
-                            let token = try GitHubBuildTokenStore.load()
-                            draftToken = token
-                            savedToken = token
-                        } catch { tokenError = error.localizedDescription }
-                    }
-                Button("保存") {
-                    let token = draftToken.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard token.utf8.count <= 16384, token.rangeOfCharacter(from: .controlCharacters) == nil else {
-                        tokenError = "GitHub Token 格式无效。"
-                        return
-                    }
-                    do {
-                        try GitHubBuildTokenStore.save(token)
-                        draftToken = token
-                        savedToken = token
-                        tokenError = nil
-                        tokenRevision += 1
-                    } catch { tokenError = error.localizedDescription }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.blue)
-                .fixedSize()
-                .accessibilityIdentifier("github-build-save-token")
-            }
-            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
-            if let tokenError {
-                Text(tokenError).font(.footnote).foregroundStyle(.secondary)
-            }
-            Picker("构建流程", selection: $workflow) {
-                Text("iOS 安装包").tag("ios-adhoc.yml")
-                Text("子应用发布").tag("build-gh-pages.yml")
-            }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("github-workflow-picker")
-            if isPresented && tokenLoaded {
-                GitHubBuildStatusView(workflow: workflow, token: savedToken, isPresented: isPresented)
-                    .id("\(workflow)-\(tokenRevision)")
-            }
-        } header: {
-            Text("GitHub 构建进度")
-        } footer: {
-            Text("Token 仅保存在本机 Keychain，清空后保存可删除 Token。未配置 Token 时，进入页面或切换构建流程读取一次，不自动刷新。配置 Token 后，仅设置页打开且 App 在前台时自动拉取：运行中每 5 秒刷新，结束后每 30 秒刷新，失败后每 120 秒重试。")
-        }
-        .hostSettingsRowBackground()
-    }
-}
-
-struct GitHubBuildStatusView: View {
-    let workflow: String
-    let token: String
-    let isPresented: Bool
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var snapshot: GitHubBuildStatusClient.Snapshot?
-    @State private var errorMessage: String?
-    @State private var loading = false
-    @State private var loaded = false
-    @State private var refreshID = 0
-    @State private var checkedAt: Date?
-
-    var body: some View {
-        Group {
-            if let snapshot {
-                LabeledContent("构建 #\(snapshot.run.runNumber)", value: GitHubBuildStatusClient.statusText(snapshot.run.status, conclusion: snapshot.run.conclusion))
-                ForEach(snapshot.jobs) { job in
-                    VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent(job.name == "build" ? "打包" : job.name == "deploy" ? "发布下载页面" : job.name,
-                                       value: GitHubBuildStatusClient.statusText(job.status, conclusion: job.conclusion))
-                        if let step = job.activeStep {
-                            Text(step).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            } else if !loaded {
-                ProgressView("读取构建进度…")
-            } else if errorMessage == nil {
-                Text("暂无构建记录").foregroundStyle(.secondary)
-            }
-            if let errorMessage {
-                Text(errorMessage).font(.footnote).foregroundStyle(.secondary)
-            }
-            if !token.isEmpty || loading || checkedAt != nil {
-                HStack {
-                    if !token.isEmpty {
-                        Button("刷新进度") { refreshID += 1 }.disabled(loading)
-                    }
-                    Spacer()
-                    if loading { ProgressView() }
-                    else if let checkedAt {
-                        Text("更新于 \(checkedAt.formatted(date: .omitted, time: .standard))")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
-            }
-            Link("在 GitHub 查看", destination: URL(string: snapshot.map {
-                "https://github.com/stacklix/lingrove/actions/runs/\($0.run.id)"
-            } ?? "https://github.com/stacklix/lingrove/actions/workflows/\(workflow)")!)
-                .task(id: "\(isPresented)-\(scenePhase)-\(refreshID)") {
-                    guard isPresented && scenePhase == .active else { return }
-                    if token.isEmpty {
-                        guard !loaded else { return }
-                        await refresh()
-                        return
-                    }
-                    repeat {
-                        await refresh()
-                        // Back off after errors instead of repeatedly hitting a rate limit.
-                        let interval = errorMessage == nil ? (snapshot?.run.refreshInterval ?? 30) : 120
-                        do { try await Task.sleep(for: .seconds(interval)) }
-                        catch { return }
-                    } while !Task.isCancelled
-                }
-        }
-    }
-
-    @MainActor private func refresh() async {
-        guard isPresented && scenePhase == .active && !Task.isCancelled else { return }
-        loading = true
-        defer { loading = false }
-        do {
-            let latest = try await GitHubBuildStatusClient(workflow: workflow, token: token).latest()
-            try Task.checkCancellation()
-            snapshot = latest
-            errorMessage = nil
-            checkedAt = .now
-            loaded = true
-        } catch {
-            guard !Task.isCancelled else { return }
-            errorMessage = error.localizedDescription
-            loaded = true
-        }
-    }
-}
-
-
 #endif
