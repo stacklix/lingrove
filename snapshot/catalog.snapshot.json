@@ -1,0 +1,99 @@
+{
+  "modules": [
+    {
+      "id": "sentra",
+      "name": "Sentra",
+      "description": "从一句话开始，理解另一种语言。翻译、语法与地道表达。",
+      "localizedDescriptions": {
+        "en": "Understand another language, one sentence at a time. Translation, grammar and natural expression.",
+        "ja": "一文から、別の言語を理解する。翻訳、文法、自然な表現。"
+      },
+      "entry": "index.html",
+      "minHostVersion": "1.2.0",
+      "bridgeVersion": 1,
+      "stateSchemaVersion": 1,
+      "allowedOrigins": [],
+      "version": "20261228",
+      "webUrl": "https://lingrove.stackli.me/snapshot/app/sentra/index.html",
+      "downloadUrl": "https://lingrove.stackli.me/snapshot/packages/sentra-20261228.zip",
+      "size": 1052884,
+      "sha256": "833ce4919ae3bba8701151b084dd6268e76083b55d4e8b4e5c6ab989d5255b21"
+    },
+    {
+      "id": "alphi",
+      "name": "Alphi",
+      "description": "认识字母，循序渐进。学习日语假名、俄语与希腊语字母，结合书写练习与小测验巩固记忆。",
+      "localizedDescriptions": {
+        "en": "Learn Japanese kana, Russian and Greek letters step by step, with handwriting and quick tests.",
+        "ja": "日本語の仮名、ロシア語・ギリシャ語の文字を、手書きとミニテストで少しずつ学びます。"
+      },
+      "entry": "index.html",
+      "minHostVersion": "1.3.0",
+      "bridgeVersion": 1,
+      "stateSchemaVersion": 1,
+      "allowedOrigins": [],
+      "version": "20261228",
+      "webUrl": "https://lingrove.stackli.me/snapshot/app/alphi/index.html",
+      "downloadUrl": "https://lingrove.stackli.me/snapshot/packages/alphi-20261228.zip",
+      "size": 14536998,
+      "sha256": "8d5e7ef403140f0f2f55268309a81a9988c73bbaa5584178c6fcd2b3d113e380"
+    },
+    {
+      "id": "lexis",
+      "name": "Lexis",
+      "description": "多语言变形速查与语法手册。从词形到用法，通过例句理解日语与现代希腊语的词类、变化和语法。",
+      "localizedDescriptions": {
+        "en": "A multilingual inflection reference and grammar handbook. Explore Japanese and Modern Greek word classes, forms and usage through examples.",
+        "ja": "多言語の語形変化早見・文法ハンドブック。日本語と現代ギリシャ語の品詞、語形、用法を例文で学べます。"
+      },
+      "entry": "index.html",
+      "minHostVersion": "1.2.0",
+      "bridgeVersion": 1,
+      "stateSchemaVersion": 1,
+      "allowedOrigins": [],
+      "version": "20261228",
+      "webUrl": "https://lingrove.stackli.me/snapshot/app/lexis/index.html",
+      "downloadUrl": "https://lingrove.stackli.me/snapshot/packages/lexis-20261228.zip",
+      "size": 1502547,
+      "sha256": "3787679536358078ec888470d917ba8c0c314d6fdce866b2f16799b1cb355eb4"
+    },
+    {
+      "id": "verso",
+      "name": "Verso",
+      "description": "在阅读中，慢慢熟悉一门语言。注音、分词与上下文释义，让外语阅读更轻松。",
+      "localizedDescriptions": {
+        "en": "Get to know a language through reading. Pronunciation, word segmentation and contextual explanations make reading in another language easier.",
+        "ja": "読みながら、少しずつ言葉になじんでいく。読みの補助、単語の区切り、文脈に沿った解説で、外国語の文章を読みやすくします。"
+      },
+      "entry": "index.html",
+      "minHostVersion": "1.2.0",
+      "bridgeVersion": 1,
+      "stateSchemaVersion": 1,
+      "allowedOrigins": [],
+      "version": "20261228",
+      "webUrl": "https://lingrove.stackli.me/snapshot/app/verso/index.html",
+      "downloadUrl": "https://lingrove.stackli.me/snapshot/packages/verso-20261228.zip",
+      "size": 1293028,
+      "sha256": "6d2c720ef56604614033859e579351551a56651d1329d347e7bdf28aba492f43"
+    },
+    {
+      "id": "polykeys",
+      "name": "Polykeys",
+      "description": "轻松输入多语言文字",
+      "localizedDescriptions": {
+        "en": "Type in multiple languages with ease",
+        "ja": "多言語の文字を手軽に入力"
+      },
+      "entry": "index.html",
+      "minHostVersion": "1.2.0",
+      "bridgeVersion": 1,
+      "stateSchemaVersion": 1,
+      "allowedOrigins": [],
+      "version": "20261228",
+      "webUrl": "https://lingrove.stackli.me/snapshot/app/polykeys/index.html",
+      "downloadUrl": "https://lingrove.stackli.me/snapshot/packages/polykeys-20261228.zip",
+      "size": 886584,
+      "sha256": "e929129b4a07e2a67cfef3ae4bec2232454e9b0ef98af8a7fd96dac98d0cc718"
+    }
+  ]
+}
